@@ -124,6 +124,9 @@ function App() {
   const [serverHasMore, setServerHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [mapCollectionLoading, setMapCollectionLoading] = useState(false);
+  const [mapCollectionCount, setMapCollectionCount] = useState<number | null>(null);
+  const [mapCollectionError, setMapCollectionError] = useState('');
+  const [mapRefreshRequest, setMapRefreshRequest] = useState(0);
   const [searchText, setSearchText] = useState('');
   const [submittedQuery, setSubmittedQuery] = useState('');
   const [searchMode, setSearchMode] = useState<SearchMode>('hybrid');
@@ -147,7 +150,7 @@ function App() {
   const [credits, setCredits] = useState(0);
   const sentinelRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const mapJokesLoadedRef = useRef(false);
+  const mapLoadedRequestRef = useRef<number | null>(null);
 
   const showToast = useCallback((message: string) => setToastMessage(message), []);
   const refreshPopularTriggers = useCallback(async () => {
@@ -256,37 +259,40 @@ function App() {
 
   useEffect(() => {
     if (!backendAvailable || page !== 'home') return;
-    if (mapJokesLoadedRef.current) {
+    if (mapLoadedRequestRef.current === mapRefreshRequest) {
       setServerHasMore(false);
       return;
     }
     const controller = new AbortController();
     let active = true;
     setMapCollectionLoading(true);
+    setMapCollectionError('');
 
     const loadMapCollection = async () => {
-      const collection = new Map<string, Joke>();
       try {
-        const response = await fetch('/api/map/jokes?page=1&limit=5000', { signal: controller.signal });
-        if (!response.ok) throw new Error('Не удалось загрузить все шутки для карты.');
-        const payload = await response.json();
+        const response = await fetch('/api/map/jokes?page=1&limit=10000', { signal: controller.signal, cache: 'no-store' });
+        const payload = await response.json().catch(() => null);
+        if (!response.ok) {
+          const detail = typeof payload?.error === 'string' ? payload.error : `HTTP ${response.status}`;
+          throw new Error(`Не удалось загрузить коллекцию карты (${detail}).`);
+        }
         if (!Array.isArray(payload?.jokes)) throw new Error('Сервер вернул некорректный список шуток.');
+        const collection = new Map<string, Joke>();
         payload.jokes.forEach((joke: Joke) => collection.set(joke.id, joke));
         if (!active) return;
-        mapJokesLoadedRef.current = true;
+        mapLoadedRequestRef.current = mapRefreshRequest;
+        setMapCollectionCount(collection.size);
+        setMapCollectionError(payload.has_more ? 'Сервер сообщил, что записей больше лимита 10 000.' : '');
         setAllJokes((current) => {
           const merged = new Map(collection);
           current.forEach((joke) => merged.set(joke.id, joke));
           return [...merged.values()];
         });
         setServerHasMore(false);
-      } catch {
-        if (!active || !collection.size) return;
-        setAllJokes((current) => {
-          const merged = new Map(collection);
-          current.forEach((joke) => merged.set(joke.id, joke));
-          return [...merged.values()];
-        });
+      } catch (error) {
+        if (!active || controller.signal.aborted) return;
+        const message = error instanceof Error ? error.message : '';
+        setMapCollectionError(message === 'Failed to fetch' ? 'Не удалось связаться с сервером карты.' : message || 'Не удалось загрузить коллекцию карты.');
       } finally {
         if (active) setMapCollectionLoading(false);
       }
@@ -297,7 +303,7 @@ function App() {
       active = false;
       controller.abort();
     };
-  }, [backendAvailable, page]);
+  }, [backendAvailable, page, mapRefreshRequest]);
 
   useEffect(() => {
     if (page !== 'profile') { setPublicProfile(null); return; }
@@ -657,7 +663,8 @@ function App() {
 
         <div className="content-wrap">
           {page === 'home' && <HomePage
-            allJokes={allJokes} mapCollectionLoading={mapCollectionLoading} filteredJokes={filteredJokes} popularTriggers={popularTriggers} visibleCount={visibleCount} setVisibleCount={setVisibleCount}
+            allJokes={allJokes} mapCollectionLoading={mapCollectionLoading} mapCollectionCount={mapCollectionCount} mapCollectionError={mapCollectionError} backendAvailable={backendAvailable} onShowAllJokes={() => setMapRefreshRequest((request) => request + 1)}
+            filteredJokes={filteredJokes} popularTriggers={popularTriggers} visibleCount={visibleCount} setVisibleCount={setVisibleCount}
             selectedJoke={selectedJoke} setSelectedJoke={setSelectedJoke} hoveredJoke={hoveredJoke} setHoveredJoke={setHoveredJoke}
             searchText={searchText} setSearchText={setSearchText} searchInputRef={searchInputRef} submittedQuery={submittedQuery}
             searchMode={searchMode} setSearchMode={(mode) => { setSearchMode(mode); if (submittedQuery) void runSearch(submittedQuery, mode); }}
@@ -691,7 +698,8 @@ function App() {
 }
 
 function HomePage(props: {
-  allJokes: Joke[]; mapCollectionLoading: boolean; filteredJokes: Joke[]; popularTriggers: string[]; visibleCount: number; setVisibleCount: React.Dispatch<React.SetStateAction<number>>;
+  allJokes: Joke[]; mapCollectionLoading: boolean; mapCollectionCount: number | null; mapCollectionError: string; backendAvailable: boolean;
+  onShowAllJokes: () => void; filteredJokes: Joke[]; popularTriggers: string[]; visibleCount: number; setVisibleCount: React.Dispatch<React.SetStateAction<number>>;
   selectedJoke: Joke | null; setSelectedJoke: (joke: Joke | null) => void; hoveredJoke: Joke | null; setHoveredJoke: (joke: Joke | null) => void;
   searchText: string; setSearchText: (value: string) => void; searchInputRef: React.RefObject<HTMLInputElement>; submittedQuery: string;
   searchMode: SearchMode; setSearchMode: (mode: SearchMode) => void; searchResponse: JokeSearchResponse | null; allSearchResultIds: Set<string>;
@@ -704,7 +712,8 @@ function HomePage(props: {
   onClear: () => void;
 }) {
   const {
-    allJokes, mapCollectionLoading, filteredJokes, popularTriggers, visibleCount, setVisibleCount, selectedJoke, setSelectedJoke, hoveredJoke, setHoveredJoke,
+    allJokes, mapCollectionLoading, mapCollectionCount, mapCollectionError, backendAvailable, onShowAllJokes,
+    filteredJokes, popularTriggers, visibleCount, setVisibleCount, selectedJoke, setSelectedJoke, hoveredJoke, setHoveredJoke,
     searchText, setSearchText, searchInputRef, submittedQuery, searchMode, setSearchMode, searchResponse, allSearchResultIds,
     isSearching, runSearch, activeTriggers, clusterFilters, setClusterFilters, sortMode, setSortMode, onlyMine, setOnlyMine,
     showClusterMenu, setShowClusterMenu, sentinelRef, serverHasMore, loadingMore, onLoadMore,
@@ -723,6 +732,12 @@ function HomePage(props: {
       ? galaxyJokes.filter((joke) => joke.id !== selectedJoke?.id)
       : galaxyJokes;
     setSelectedJoke(alternatives[Math.floor(Math.random() * alternatives.length)]);
+  };
+  const showAllJokes = () => {
+    onClear();
+    setOnlyMine(false);
+    setShowClusterMenu(false);
+    onShowAllJokes();
   };
 
   useEffect(() => {
@@ -791,6 +806,16 @@ function HomePage(props: {
     <section className="explore-grid">
       <div className="panel galaxy-panel">
         <div className="panel-heading galaxy-heading"><div><div className="panel-title-line"><span className="orbit-mark"><span /></span><h2>Карта юмора</h2><span className="live-pill"><span />{allJokes.length ? 'В эфире' : 'Пока пусто'}</span></div><p>Каждая точка — шутка. Рядом те, что говорят на похожем языке.</p></div><button className="icon-button muted-icon-button" onClick={chooseRandomGalaxyJoke} disabled={!galaxyJokes.length} aria-label="Случайная шутка"><Sparkles size={16} /></button></div>
+        <div className="map-collection-controls">
+          <span className={`map-collection-status ${mapCollectionError ? 'map-collection-status-error' : ''}`} role="status" aria-live="polite">
+            {mapCollectionLoading ? <LoaderCircle size={13} className="spin" /> : mapCollectionError ? <Info size={13} /> : mapCollectionCount !== null ? <Check size={13} /> : null}
+            <span>{mapCollectionLoading ? 'Запрашиваем полную коллекцию с сервера…' : mapCollectionError || (mapCollectionCount !== null ? `Загружено с сервера: ${mapCollectionCount.toLocaleString('ru-RU')}.` : backendAvailable ? 'Коллекция карты ещё не загружена.' : 'Нет подключения к серверу карты.')}</span>
+          </span>
+          <button type="button" className="button button-secondary button-small map-show-all-button" onClick={showAllJokes} disabled={!backendAvailable || mapCollectionLoading}>
+            {mapCollectionLoading ? <LoaderCircle size={13} className="spin" /> : <ArrowRight size={13} />}
+            {mapCollectionLoading ? 'Загрузка…' : 'Показать все шутки'}
+          </button>
+        </div>
         <div className="galaxy-stage"><Suspense fallback={<div className="galaxy-loading">Загружаем трёхмерную карту…</div>}><Galaxy
           jokes={galaxyJokes}
           selectedId={selectedJoke?.id}
