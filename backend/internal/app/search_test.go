@@ -248,6 +248,38 @@ func TestBackfillRecomputesPCAAfterAllStaleVectorsAreReindexed(t *testing.T) {
 	}
 }
 
+func TestBackfillRetriesTransientEmbeddingRateLimit(t *testing.T) {
+	server := newSearchTestServer(t)
+	requestCount := 0
+	successTransport := successfulEmbeddingTransport(t)
+	transport := searchTestRoundTripper(func(request *http.Request) (*http.Response, error) {
+		requestCount++
+		if requestCount == 1 {
+			headers := make(http.Header)
+			headers.Set("Retry-After", "0")
+			return &http.Response{
+				StatusCode: http.StatusTooManyRequests,
+				Status:     "429 Too Many Requests",
+				Header:     headers,
+				Body:       io.NopCloser(strings.NewReader(`{"error":"rate limit"}`)),
+				Request:    request,
+			}, nil
+		}
+		return successTransport(request)
+	})
+	configureSearchEmbeddings(server, transport)
+	server.cacheJoke(saunaJoke())
+
+	server.reindexMissingEmbeddings()
+
+	if requestCount != 2 {
+		t.Fatalf("embedding request count = %d, want one retry after 429", requestCount)
+	}
+	if !server.hasSemanticVector(1364) {
+		t.Fatal("backfill stopped after a transient 429 instead of embedding the joke")
+	}
+}
+
 func TestMissingLegacyEmbeddingIsBackfilled(t *testing.T) {
 	server := newSearchTestServer(t)
 	var embeddedDocument string
