@@ -185,6 +185,17 @@ func TestSemanticModePrioritizesDirectTriggerMatchAlongsideVectors(t *testing.T)
 	}
 }
 
+func TestDuplicateWithoutEmbeddingStillNeedsMapBackfill(t *testing.T) {
+	server := newSearchTestServer(t)
+	server.cacheJoke(Joke{ID: "99", Text: "Копия", IsDuplicate: true})
+	if !server.hasMissingSemanticVectors() {
+		t.Fatal("missing embedding for a map-visible duplicate was ignored")
+	}
+	if joke, ok := server.nextJokeNeedingEmbedding(nil); !ok || joke.ID != "99" {
+		t.Fatalf("next joke needing embedding = (%q, %t), want duplicate 99", joke.ID, ok)
+	}
+}
+
 func TestBackfillRecomputesPCAAfterAllStaleVectorsAreReindexed(t *testing.T) {
 	server := newSearchTestServer(t)
 	requestCount := 0
@@ -216,6 +227,7 @@ func TestBackfillRecomputesPCAAfterAllStaleVectorsAreReindexed(t *testing.T) {
 			Text:             "Старая шутка " + id,
 			Cluster:          Cluster{ID: 1, Name: "Каламбуры и игра слов", Slug: "puns"},
 			EmbeddingVersion: embeddingTextVersion - 1,
+			IsDuplicate:      id == "2",
 		})
 	}
 
