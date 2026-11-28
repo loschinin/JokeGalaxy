@@ -10,20 +10,31 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
 const (
-	deepSeekEndpoint = "https://api.deepseek.com/chat/completions"
+	deepSeekEndpoint        = "https://api.deepseek.com/chat/completions"
 	yandexEmbeddingEndpoint = "https://llm.api.cloud.yandex.net/foundationModels/v1/textEmbedding"
+	// Stay at 5 requests per second, leaving half of Yandex's 10 RPS quota unused.
+	embeddingMinInterval = 200 * time.Millisecond
+	maxEmbeddingRetries  = 4
 )
+
+// ErrEmbeddingRateLimited identifies a Yandex 429 after the client's retries are exhausted.
+var ErrEmbeddingRateLimited = errors.New("Yandex embedding rate limit exceeded")
 
 type Client struct {
 	HTTP              *http.Client
 	DeepSeekAPIKey    string
 	YandexAPIKey      string
 	YandexFolderID    string
+
+	embeddingMu       sync.Mutex
+	nextEmbeddingTime time.Time
 }
 
 type Analysis struct {
@@ -39,6 +50,55 @@ func New(deepSeekKey, yandexKey, folderID string) *Client {
 		YandexAPIKey: yandexKey,
 		YandexFolderID: folderID,
 	}
+}
+
+func (c *Client) waitForEmbeddingSlot(ctx context.Context) error {
+	c.embeddingMu.Lock()
+	defer c.embeddingMu.Unlock()
+
+	if wait := time.Until(c.nextEmbeddingTime); wait > 0 {
+		timer := time.NewTimer(wait)
+		defer timer.Stop()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-timer.C:
+		}
+	}
+	c.nextEmbeddingTime = time.Now().Add(embeddingMinInterval)
+	return nil
+}
+
+func waitContext(ctx context.Context, delay time.Duration) error {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
+
+func embeddingRetryDelay(retryAfter string, attempt int) time.Duration {
+	if seconds, err := strconv.ParseInt(strings.TrimSpace(retryAfter), 10, 64); err == nil && seconds >= 0 {
+		const maxRetryAfter = time.Duration(1<<63 - 1)
+		if seconds > int64(maxRetryAfter/time.Second) {
+			return maxRetryAfter
+		}
+		return time.Duration(seconds) * time.Second
+	}
+	if retryAt, err := http.ParseTime(retryAfter); err == nil {
+		if delay := time.Until(retryAt); delay > 0 {
+			return delay
+		}
+		return 0
+	}
+	delay := time.Second * time.Duration(1<<attempt)
+	if delay > 15*time.Second {
+		return 15 * time.Second
+	}
+	return delay
 }
 
 func (c *Client) Analyze(ctx context.Context, text string, clusters []string) (Analysis, error) {
@@ -82,21 +142,42 @@ func (c *Client) Embed(ctx context.Context, text string, query bool) ([]float32,
 		"text": text,
 	}
 	body, _ := json.Marshal(payload)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, yandexEmbeddingEndpoint, bytes.NewReader(body))
-	if err != nil { return nil, err }
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Api-Key "+c.YandexAPIKey)
-	resp, err := c.HTTP.Do(req)
-	if err != nil { return nil, err }
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		message, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
-		return nil, fmt.Errorf("Yandex embedding returned %s: %s", resp.Status, strings.TrimSpace(string(message)))
+
+	for attempt := 0; ; attempt++ {
+		if err := c.waitForEmbeddingSlot(ctx); err != nil {
+			return nil, err
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, yandexEmbeddingEndpoint, bytes.NewReader(body))
+		if err != nil { return nil, err }
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Api-Key "+c.YandexAPIKey)
+		resp, err := c.HTTP.Do(req)
+		if err != nil { return nil, err }
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			message, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
+			_ = resp.Body.Close()
+			messageText := strings.TrimSpace(string(message))
+			if resp.StatusCode == http.StatusTooManyRequests {
+				if attempt >= maxEmbeddingRetries {
+					return nil, fmt.Errorf("%w: Yandex embedding returned %s: %s", ErrEmbeddingRateLimited, resp.Status, messageText)
+				}
+				if err := waitContext(ctx, embeddingRetryDelay(resp.Header.Get("Retry-After"), attempt)); err != nil {
+					if errors.Is(err, context.Canceled) {
+						return nil, err
+					}
+					return nil, fmt.Errorf("%w: retry wait interrupted: %v", ErrEmbeddingRateLimited, err)
+				}
+				continue
+			}
+			return nil, fmt.Errorf("Yandex embedding returned %s: %s", resp.Status, messageText)
+		}
+		var result struct { Embedding []float32 `json:"embedding"` }
+		err = json.NewDecoder(resp.Body).Decode(&result)
+		_ = resp.Body.Close()
+		if err != nil { return nil, err }
+		if len(result.Embedding) != 256 { return nil, fmt.Errorf("expected 256 embedding dimensions, got %d", len(result.Embedding)) }
+		return normalize(result.Embedding), nil
 	}
-	var result struct { Embedding []float32 `json:"embedding"` }
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil { return nil, err }
-	if len(result.Embedding) != 256 { return nil, fmt.Errorf("expected 256 embedding dimensions, got %d", len(result.Embedding)) }
-	return normalize(result.Embedding), nil
 }
 
 func (c *Client) StreamMonologue(ctx context.Context, story, style string, jokes []string, onChunk func(string) error) error {

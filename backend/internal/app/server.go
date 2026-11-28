@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"log"
 	"math"
@@ -304,7 +305,7 @@ func (s *Server) startMissingEmbeddingReindex() {
 }
 
 func (s *Server) reindexMissingEmbeddings() {
-	ticker := time.NewTicker(100 * time.Millisecond)
+	ticker := time.NewTicker(200 * time.Millisecond)
 	defer ticker.Stop()
 	skipped := make(map[int64]bool)
 	processed := 0
@@ -328,6 +329,18 @@ func (s *Server) reindexMissingEmbeddings() {
 		ctx, cancel := context.WithTimeout(s.reindexCtx, 45*time.Second)
 		vector, err := s.ai.Embed(ctx, embeddingText(joke.Text, joke.Triggers, joke.Cluster), false)
 		cancel()
+		if errors.Is(err, ai.ErrEmbeddingRateLimited) {
+			const retryPause = 30 * time.Second
+			log.Printf("semantic embedding backfill hit the Yandex rate limit after %d records; retrying in %s", processed, retryPause)
+			timer := time.NewTimer(retryPause)
+			select {
+			case <-s.reindexCtx.Done():
+				timer.Stop()
+					return
+			case <-timer.C:
+			}
+			continue
+		}
 		if err != nil || !isUsableEmbedding(vector) {
 			if err == nil { err = fmt.Errorf("embedding response was empty or invalid") }
 			log.Printf("semantic embedding backfill paused after %d records: %v", processed, err)
