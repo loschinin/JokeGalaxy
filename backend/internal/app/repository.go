@@ -10,6 +10,22 @@ import (
 	"time"
 )
 
+const (
+	defaultJokePageLimit    = 12
+	maxPublicJokePageLimit  = 50
+	defaultMapJokePageLimit = 5000
+	maxMapJokePageLimit     = 10000
+)
+
+func normalizeJokePageLimit(limit, defaultLimit, maxLimit int) int {
+	if maxLimit < 1 { maxLimit = maxPublicJokePageLimit }
+	if defaultLimit < 1 { defaultLimit = defaultJokePageLimit }
+	if defaultLimit > maxLimit { defaultLimit = maxLimit }
+	if limit < 1 { limit = defaultLimit }
+	if limit > maxLimit { limit = maxLimit }
+	return limit
+}
+
 const jokeSelect = `
 SELECT j.id, j.text, to_json(j.triggers), j.cluster, c.id, c.name, c.color, c.description,
        j.user_id, u.username, u.avatar_url, u.bio, j.likes_count, j.favorites_count,
@@ -67,10 +83,9 @@ func (s *Server) queryJokes(ctx context.Context, query string, args ...any) ([]J
 	return result, rows.Err()
 }
 
-func (s *Server) listJokes(ctx context.Context, page, limit int, cluster, trigger, author string, sort string, favoritesOnly bool, userID int64, includeDuplicates bool) ([]Joke, bool) {
+func (s *Server) listJokes(ctx context.Context, page, limit int, cluster, trigger, author string, sort string, favoritesOnly bool, userID int64, includeDuplicates bool, maxLimit int) ([]Joke, bool) {
 	if page < 1 { page = 1 }
-	if limit < 1 { limit = 12 }
-	if limit > 50 { limit = 50 }
+	limit = normalizeJokePageLimit(limit, defaultJokePageLimit, maxLimit)
 	if s.db != nil {
 		where := make([]string, 0, 5)
 		if !includeDuplicates { where = append(where, "j.is_duplicate = FALSE") }

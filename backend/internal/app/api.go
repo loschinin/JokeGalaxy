@@ -18,35 +18,68 @@ func (s *Server) handleClusters(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleListJokes(w http.ResponseWriter, r *http.Request) {
-	s.handleJokesList(w, r, false)
+	s.handleJokesList(w, r, false, defaultJokePageLimit, maxPublicJokePageLimit)
 }
 
 func (s *Server) handleListMapJokes(w http.ResponseWriter, r *http.Request) {
 	// The map includes records marked as duplicates; the public feed still hides them.
-	s.handleJokesList(w, r, true)
+	s.handleJokesList(w, r, true, defaultMapJokePageLimit, maxMapJokePageLimit)
 }
 
-func (s *Server) handleJokesList(w http.ResponseWriter, r *http.Request, includeDuplicates bool) {
+func (s *Server) handleJokesList(w http.ResponseWriter, r *http.Request, includeDuplicates bool, defaultLimit, maxLimit int) {
 	query := r.URL.Query()
 	page, _ := strconv.Atoi(query.Get("page"))
-	limit, _ := strconv.Atoi(query.Get("limit"))
-	if limit == 0 { limit = 12 }
+	limit, err := strconv.Atoi(query.Get("limit"))
+	if err != nil { limit = 0 }
+	limit = normalizeJokePageLimit(limit, defaultLimit, maxLimit)
 	cluster, trigger := query.Get("cluster"), query.Get("tag")
 	author := query.Get("author")
 	favoritesOnly := query.Get("favorites") == "true" || query.Get("only_favorites") == "true"
 	userID := s.currentUserID(r)
-	items, hasMore := s.listJokes(r.Context(), page, limit, cluster, trigger, author, query.Get("sort"), favoritesOnly, userID, includeDuplicates)
-	if userID > 0 {
-		for index := range items {
-			id := parseID(items[index].ID)
-			if s.db != nil {
-				_ = s.db.QueryRowContext(r.Context(), `SELECT EXISTS(SELECT 1 FROM joke_likes WHERE user_id=$1 AND joke_id=$2), EXISTS(SELECT 1 FROM joke_favorites WHERE user_id=$1 AND joke_id=$2)`, userID, id).Scan(&items[index].Liked, &items[index].Favorited)
-			} else {
-				s.mu.RLock(); items[index].Liked = s.likes[Relation{UserID: userID, JokeID: id}]; items[index].Favorited = s.favorites[Relation{UserID: userID, JokeID: id}]; s.mu.RUnlock()
-			}
-		}
-	}
+	items, hasMore := s.listJokes(r.Context(), page, limit, cluster, trigger, author, query.Get("sort"), favoritesOnly, userID, includeDuplicates, maxLimit)
+	s.populateJokeRelations(r.Context(), items, userID)
 	writeJSON(w, http.StatusOK, map[string]any{"jokes": items, "has_more": hasMore, "page": maxInt(page, 1)})
+}
+
+func (s *Server) populateJokeRelations(ctx context.Context, items []Joke, userID int64) {
+	if userID <= 0 || len(items) == 0 { return }
+	if s.db != nil {
+		placeholders := make([]string, len(items))
+		args := make([]any, len(items)+1)
+		args[0] = userID
+		for index, joke := range items {
+			placeholders[index] = fmt.Sprintf("$%d", index+2)
+			args[index+1] = parseID(joke.ID)
+		}
+		query := fmt.Sprintf(`
+SELECT j.id,
+       EXISTS(SELECT 1 FROM joke_likes jl WHERE jl.user_id=$1 AND jl.joke_id=j.id),
+       EXISTS(SELECT 1 FROM joke_favorites jf WHERE jf.user_id=$1 AND jf.joke_id=j.id)
+FROM jokes j
+WHERE j.id IN (%s)`, strings.Join(placeholders, ","))
+		rows, err := s.db.QueryContext(ctx, query, args...)
+		if err != nil { return }
+		defer rows.Close()
+		type relationState struct { liked, favorited bool }
+		states := make(map[int64]relationState, len(items))
+		for rows.Next() {
+			var id int64
+			var state relationState
+			if rows.Scan(&id, &state.liked, &state.favorited) == nil { states[id] = state }
+		}
+		for index := range items {
+			state := states[parseID(items[index].ID)]
+			items[index].Liked, items[index].Favorited = state.liked, state.favorited
+		}
+		return
+	}
+	s.mu.RLock()
+	for index := range items {
+		id := parseID(items[index].ID)
+		items[index].Liked = s.likes[Relation{UserID: userID, JokeID: id}]
+		items[index].Favorited = s.favorites[Relation{UserID: userID, JokeID: id}]
+	}
+	s.mu.RUnlock()
 }
 
 func (s *Server) handleGetJoke(w http.ResponseWriter, r *http.Request) {

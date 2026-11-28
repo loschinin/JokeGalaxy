@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 )
 
@@ -59,5 +60,43 @@ func TestMapJokeListIncludesDuplicatesAndPaginatesThem(t *testing.T) {
 	}
 	if !foundDuplicate {
 		t.Fatal("paginated map results did not include the joke marked as a duplicate")
+	}
+}
+
+func TestMapJokeListUsesLargeDefaultAndFeedKeepsFiftyItemCap(t *testing.T) {
+	server, err := New(Config{})
+	if err != nil {
+		t.Fatalf("New() error = %v", err)
+	}
+	defer server.Close()
+
+	for id := 1; id <= 70; id++ {
+		server.cacheJoke(Joke{ID: strconv.Itoa(id), Text: "Шутка"})
+	}
+
+	mapDefaultPage := requestJokePage(t, server, "/api/map/jokes?page=1")
+	if len(mapDefaultPage.Jokes) != 70 || mapDefaultPage.HasMore {
+		t.Fatalf("map default page has %d jokes, has_more=%t; want all 70 in one response", len(mapDefaultPage.Jokes), mapDefaultPage.HasMore)
+	}
+	mapLargePage := requestJokePage(t, server, "/api/map/jokes?page=1&limit=70")
+	if len(mapLargePage.Jokes) != 70 || mapLargePage.HasMore {
+		t.Fatalf("map limit=70 page has %d jokes, has_more=%t; want all 70", len(mapLargePage.Jokes), mapLargePage.HasMore)
+	}
+
+	publicPage := requestJokePage(t, server, "/api/jokes?page=1&limit=5000")
+	if len(publicPage.Jokes) != maxPublicJokePageLimit || !publicPage.HasMore {
+		t.Fatalf("public page has %d jokes, has_more=%t; want the strict 50-item cap", len(publicPage.Jokes), publicPage.HasMore)
+	}
+}
+
+func TestMapPageLimitDefaultsAndMaximums(t *testing.T) {
+	if got := normalizeJokePageLimit(0, defaultMapJokePageLimit, maxMapJokePageLimit); got != 5000 {
+		t.Fatalf("omitted map limit = %d, want 5000", got)
+	}
+	if got := normalizeJokePageLimit(20000, defaultMapJokePageLimit, maxMapJokePageLimit); got != 10000 {
+		t.Fatalf("map limit above maximum = %d, want 10000", got)
+	}
+	if got := normalizeJokePageLimit(5000, defaultJokePageLimit, maxPublicJokePageLimit); got != 50 {
+		t.Fatalf("feed limit above maximum = %d, want 50", got)
 	}
 }
