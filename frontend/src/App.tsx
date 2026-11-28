@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 const Galaxy = lazy(() => import('./Galaxy').then((module) => ({ default: module.Galaxy })));
 import { analyzeJoke, searchJokes, suggestJokes, submitJoke, toggleJokeAction } from './api';
-import { clusters, rankLocally } from './data';
+import { clusters, rankLocally, shortClusterName } from './data';
 import type { Author, Joke, JokeSearchResponse, SearchMode, SortMode } from './types';
 
 const MODE_LABELS: Record<SearchMode, string> = {
@@ -741,6 +741,9 @@ function HomePage(props: {
       : galaxyJokes;
     setSelectedJoke(alternatives[Math.floor(Math.random() * alternatives.length)]);
   };
+  const toggleClusterFilter = (slug: string) => {
+    setClusterFilters((current) => current.includes(slug) ? current.filter((item) => item !== slug) : [...current, slug]);
+  };
   useEffect(() => {
     const nextSelection = galaxyJokes[0] ?? null;
     if (selectedJoke && galaxyJokes.some((joke) => joke.id === selectedJoke.id)) return;
@@ -821,6 +824,10 @@ function HomePage(props: {
         </div>
         <div className="galaxy-stage"><Suspense fallback={<div className="galaxy-loading">Загружаем трёхмерную карту…</div>}><Galaxy
           jokes={galaxyJokes}
+          clusters={clusters}
+          selectedClusterSlugs={clusterFilters}
+          onToggleCluster={toggleClusterFilter}
+          onClearClusterFilters={() => setClusterFilters([])}
           selectedId={selectedJoke?.id}
           highlightedIds={submittedQuery ? allSearchResultIds : undefined}
           searchText={searchText}
@@ -834,7 +841,26 @@ function HomePage(props: {
           {hoveredJoke && <div className="galaxy-hover-card"><span className="cluster-dot" style={{ background: hoveredJoke.cluster.color }} /><span>{hoveredJoke.text.replace(/\n/g, ' ').slice(0, 88)}{hoveredJoke.text.length > 88 ? '…' : ''}</span><ArrowUpRight size={14} /></div>}
           <div className="galaxy-stat"><span className="galaxy-stat-number">{galaxyJokes.length.toLocaleString('ru-RU')}</span><span>{mapCollectionLoading ? 'загружаем коллекцию…' : 'точек на карте'}</span></div>
         </div>
-        <div className="galaxy-legend"><div className="legend-label">КЛАСТЕРЫ</div><div className="legend-items">{clusters.slice(0, 6).map((cluster) => <button key={cluster.slug} className={`legend-item ${clusterFilters.includes(cluster.slug) ? 'legend-item-muted' : ''}`} onClick={() => setClusterFilters((current) => current.includes(cluster.slug) ? current.filter((slug) => slug !== cluster.slug) : [...current, cluster.slug])}><span style={{ background: cluster.color }} />{cluster.name.split(/[, ]/)[0]}</button>)}</div><span className="legend-hint">нажмите, чтобы отфильтровать</span></div>
+        <div className="galaxy-legend">
+          <div className="legend-label">КЛАСТЕРЫ</div>
+          <div className="legend-items">
+            {clusters.map((cluster) => {
+              const selected = clusterFilters.includes(cluster.slug);
+              const muted = clusterFilters.length > 0 && !selected;
+              return <button
+                key={cluster.slug}
+                type="button"
+                className={`legend-item ${selected ? 'legend-item-active' : muted ? 'legend-item-muted' : ''}`}
+                onClick={() => toggleClusterFilter(cluster.slug)}
+                aria-pressed={selected}
+                title={cluster.name}
+                aria-label={`${selected ? 'Убрать кластер из фильтра' : 'Добавить кластер в фильтр'}: ${cluster.name}`}
+              ><span style={{ background: cluster.color }} aria-hidden="true" />{shortClusterName(cluster.slug, cluster.name)}</button>;
+            })}
+          </div>
+          {clusterFilters.length > 0 && <button type="button" className="legend-reset" onClick={() => setClusterFilters([])} title="Сбросить фильтр и показать все кластеры" aria-label="Показать все кластеры">Все</button>}
+          <span className="legend-hint">выбранные кластеры остаются на карте</span>
+        </div>
         {searchResponse && <div className="map-search-note"><span className="map-search-pulse" />{allSearchResultIds.size} шуток подсвечены по запросу «{submittedQuery}»</div>}
       </div>
       {selectedJoke ? <aside className="panel featured-panel">
