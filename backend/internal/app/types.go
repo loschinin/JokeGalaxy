@@ -20,23 +20,24 @@ type Author struct {
 }
 
 type Joke struct {
-	ID              string    `json:"id"`
-	Text            string    `json:"text"`
-	Triggers        []string  `json:"triggers"`
-	Cluster         Cluster   `json:"cluster"`
-	Author          Author    `json:"author"`
-	LikesCount      int       `json:"likesCount"`
-	FavoritesCount  int       `json:"favoritesCount"`
-	CreatedAt       time.Time `json:"createdAt"`
-	PosX            float64   `json:"posX"`
-	PosY            float64   `json:"posY"`
-	PosZ            float64   `json:"posZ"`
-	Liked           bool      `json:"liked,omitempty"`
-	Favorited       bool      `json:"favorited,omitempty"`
-	Relevance       float64   `json:"relevance,omitempty"`
-	Embedding       []byte    `json:"-"`
-	UserID          int64     `json:"-"`
-	IsDuplicate     bool      `json:"isDuplicate,omitempty"`
+	ID               string    `json:"id"`
+	Text             string    `json:"text"`
+	Triggers         []string  `json:"triggers"`
+	Cluster          Cluster   `json:"cluster"`
+	Author           Author    `json:"author"`
+	LikesCount       int       `json:"likesCount"`
+	FavoritesCount   int       `json:"favoritesCount"`
+	CreatedAt        time.Time `json:"createdAt"`
+	PosX             float64   `json:"posX"`
+	PosY             float64   `json:"posY"`
+	PosZ             float64   `json:"posZ"`
+	Liked            bool      `json:"liked,omitempty"`
+	Favorited        bool      `json:"favorited,omitempty"`
+	Relevance        float64   `json:"relevance,omitempty"`
+	Embedding        []byte    `json:"-"`
+	EmbeddingVersion int       `json:"-"`
+	UserID           int64     `json:"-"`
+	IsDuplicate      bool      `json:"isDuplicate,omitempty"`
 }
 
 type User struct {
@@ -53,12 +54,12 @@ type User struct {
 }
 
 type SearchResponse struct {
-	KeywordResults    []Joke `json:"keyword_results"`
-	SemanticResults   []Joke `json:"semantic_results"`
-	Results           []Joke `json:"results"`
-	Query             string `json:"query"`
-	Mode              string `json:"mode"`
-	SemanticFallback  bool   `json:"semantic_fallback,omitempty"`
+	KeywordResults   []Joke `json:"keyword_results"`
+	SemanticResults  []Joke `json:"semantic_results"`
+	Results          []Joke `json:"results"`
+	Query            string `json:"query"`
+	Mode             string `json:"mode"`
+	SemanticFallback bool   `json:"semantic_fallback,omitempty"`
 }
 
 type JokeInput struct {
@@ -73,11 +74,11 @@ type Relation struct {
 }
 
 type ImportStatus struct {
-	ID           string    `json:"job_id"`
-	Filename     string    `json:"filename"`
-	Status       string    `json:"status"`
-	TotalRows    int       `json:"total_rows"`
-	Processed    int       `json:"processed_rows"`
-	Error        string    `json:"error,omitempty"`
-	CreatedAt    time.Time `json:"created_at"`
+	ID        string    `json:"job_id"`
+	Filename  string    `json:"filename"`
+	Status    string    `json:"status"`
+	TotalRows int       `json:"total_rows"`
+	Processed int       `json:"processed_rows"`
+	Error     string    `json:"error,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
 }

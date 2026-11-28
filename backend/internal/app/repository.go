@@ -29,7 +29,7 @@ func normalizeJokePageLimit(limit, defaultLimit, maxLimit int) int {
 const jokeSelect = `
 SELECT j.id, j.text, to_json(j.triggers), j.cluster, c.id, c.name, c.color, c.description,
        j.user_id, u.username, u.avatar_url, u.bio, j.likes_count, j.favorites_count,
-       j.created_at, j.pos_x, j.pos_y, j.pos_z, j.embedding, j.is_duplicate
+       j.created_at, j.pos_x, j.pos_y, j.pos_z, j.embedding, j.embedding_version, j.is_duplicate
 FROM jokes j
 JOIN clusters c ON c.slug = j.cluster
 JOIN users u ON u.id = j.user_id
@@ -45,7 +45,7 @@ func scanJoke(row rowScanner) (Joke, error) {
 	var embedding []byte
 	err := row.Scan(&id, &joke.Text, &triggersJSON, &clusterSlug, &clusterID, &joke.Cluster.Name, &joke.Cluster.Color, &joke.Cluster.Description,
 		&authorID, &username, &avatarURL, &bio, &joke.LikesCount, &joke.FavoritesCount,
-		&created, &joke.PosX, &joke.PosY, &joke.PosZ, &embedding, &joke.IsDuplicate)
+		&created, &joke.PosX, &joke.PosY, &joke.PosZ, &embedding, &joke.EmbeddingVersion, &joke.IsDuplicate)
 	if err != nil { return Joke{}, err }
 	if err := json.Unmarshal([]byte(triggersJSON), &joke.Triggers); err != nil { return Joke{}, fmt.Errorf("decode joke triggers: %w", err) }
 	joke.ID = strconv.FormatInt(id, 10)

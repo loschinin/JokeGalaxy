@@ -52,15 +52,15 @@ func (s *Server) handleAdminUpdateJoke(w http.ResponseWriter, r *http.Request) {
 	if input.Triggers!=nil { joke.Triggers=sanitizeTriggers(input.Triggers) }
 	if len(joke.Triggers)==0 { analysis:=s.analyze(r.Context(),joke.Text); joke.Triggers=analysis.Triggers }
 	if input.IsDuplicate!=nil { joke.IsDuplicate=*input.IsDuplicate }
-	document:=embeddingText(joke.Text,joke.Triggers)
+	document:=embeddingText(joke.Text,joke.Triggers,joke.Cluster)
 	vector,err:=s.ai.Embed(r.Context(),document,false)
 	embedding:=semanticEmbeddingBytes(vector,err)
 	if embedding==nil { vector=hashEmbedding(document) }
 	position:=[3]float64{}
 	if embedding!=nil { position=s.placeCoordinates(vector) }
-	joke.Embedding=embedding; joke.PosX,joke.PosY,joke.PosZ=position[0],position[1],position[2]
+	joke.Embedding=embedding; joke.EmbeddingVersion=embeddingTextVersion; joke.PosX,joke.PosY,joke.PosZ=position[0],position[1],position[2]
 	if s.db!=nil {
-		_,err=s.db.ExecContext(r.Context(),`UPDATE jokes SET text=$1,triggers=$2,cluster=$3,pos_x=$4,pos_y=$5,pos_z=$6,embedding=$7,is_duplicate=$8 WHERE id=$9`,joke.Text,joke.Triggers,joke.Cluster.Slug,joke.PosX,joke.PosY,joke.PosZ,joke.Embedding,joke.IsDuplicate,id)
+		_,err=s.db.ExecContext(r.Context(),`UPDATE jokes SET text=$1,triggers=$2,cluster=$3,pos_x=$4,pos_y=$5,pos_z=$6,embedding=$7,embedding_version=$8,is_duplicate=$9 WHERE id=$10`,joke.Text,joke.Triggers,joke.Cluster.Slug,joke.PosX,joke.PosY,joke.PosZ,joke.Embedding,joke.EmbeddingVersion,joke.IsDuplicate,id)
 		if err!=nil { writeJSON(w,http.StatusInternalServerError,map[string]string{"error":"Не удалось сохранить изменения."}); return }
 	}
 	joke.ID=strconv.FormatInt(id,10)

@@ -308,6 +308,16 @@ func (s *Server) reindexMissingEmbeddings() {
 	defer ticker.Stop()
 	skipped := make(map[int64]bool)
 	processed := 0
+	defer func() {
+		if processed == 0 || s.reindexCtx == nil || s.reindexCtx.Err() != nil {
+			return
+		}
+		ctx, cancel := context.WithTimeout(s.reindexCtx, 5*time.Minute)
+		defer cancel()
+		if _, err := s.recompute3DCoordinates(ctx); err != nil {
+			log.Printf("3D PCA recompute after semantic embedding backfill failed: %v", err)
+		}
+	}()
 	for {
 		joke, ok := s.nextJokeNeedingEmbedding(skipped)
 		if !ok { return }
@@ -316,7 +326,7 @@ func (s *Server) reindexMissingEmbeddings() {
 		case <-ticker.C:
 		}
 		ctx, cancel := context.WithTimeout(s.reindexCtx, 45*time.Second)
-		vector, err := s.ai.Embed(ctx, embeddingText(joke.Text, joke.Triggers), false)
+		vector, err := s.ai.Embed(ctx, embeddingText(joke.Text, joke.Triggers, joke.Cluster), false)
 		cancel()
 		if err != nil || !isUsableEmbedding(vector) {
 			if err == nil { err = fmt.Errorf("embedding response was empty or invalid") }
@@ -327,7 +337,7 @@ func (s *Server) reindexMissingEmbeddings() {
 		position := s.placeCoordinates(vector)
 		if s.db != nil {
 			// Only replace the vector and coordinates for the unchanged joke; never alter its text or delete the row.
-			result, err := s.db.ExecContext(s.reindexCtx, `UPDATE jokes SET embedding=$1,pos_x=$2,pos_y=$3,pos_z=$4 WHERE id=$5 AND text=$6 AND triggers=$7`, embedding, position[0], position[1], position[2], parseID(joke.ID), joke.Text, joke.Triggers)
+			result, err := s.db.ExecContext(s.reindexCtx, `UPDATE jokes SET embedding=$1,embedding_version=$2,pos_x=$3,pos_y=$4,pos_z=$5 WHERE id=$6 AND text=$7 AND triggers=$8 AND cluster=$9`, embedding, embeddingTextVersion, position[0], position[1], position[2], parseID(joke.ID), joke.Text, joke.Triggers, joke.Cluster.Slug)
 			if err != nil {
 				log.Printf("semantic embedding backfill paused after %d records: %v", processed, err)
 				return
@@ -353,8 +363,9 @@ func (s *Server) cacheReindexedEmbedding(snapshot Joke, vector []float32, embedd
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	current, ok := s.jokes[id]
-	if !ok || current.Text != snapshot.Text || !sameStrings(current.Triggers, snapshot.Triggers) { return false }
+	if !ok || current.Text != snapshot.Text || current.Cluster.Slug != snapshot.Cluster.Slug || !sameStrings(current.Triggers, snapshot.Triggers) { return false }
 	current.Embedding = embedding
+	current.EmbeddingVersion = embeddingTextVersion
 	current.PosX, current.PosY, current.PosZ = position[0], position[1], position[2]
 	s.jokes[id] = current
 	s.vectors[id] = append([]float32(nil), vector...)

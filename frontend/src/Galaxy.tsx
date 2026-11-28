@@ -43,29 +43,84 @@ function fallbackPosition(id: string): GalaxyPosition {
   return [ring * Math.cos(longitude), Math.sin(latitude) * radius, ring * Math.sin(longitude)];
 }
 
-function quantile(sorted: number[], fraction: number): number {
-  const rank = (sorted.length - 1) * fraction;
-  const lower = Math.floor(rank);
-  const upper = Math.ceil(rank);
-  const weight = rank - lower;
-  return sorted[lower] * (1 - weight) + sorted[upper] * weight;
+const CLUSTER_CENTER_RADIUS = 100;
+const CLUSTER_LOCAL_RADIUS = 18;
+const CLUSTER_JITTER_MIN = 2.5;
+const CLUSTER_JITTER_RANGE = 3.5;
+
+function clusterAnchors(clusters: Cluster[]): Map<string, GalaxyPosition> {
+  const ordered = [...clusters].sort((left, right) => left.id - right.id || left.slug.localeCompare(right.slug));
+  const anchors = new Map<string, GalaxyPosition>();
+  const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+  ordered.forEach((cluster, index) => {
+    const y = 1 - 2 * (index + 0.5) / ordered.length;
+    const ring = Math.sqrt(Math.max(0, 1 - y * y));
+    const angle = index * goldenAngle;
+    anchors.set(cluster.slug, [
+      Math.cos(angle) * ring * CLUSTER_CENTER_RADIUS,
+      y * CLUSTER_CENTER_RADIUS,
+      Math.sin(angle) * ring * CLUSTER_CENTER_RADIUS,
+    ]);
+  });
+  return anchors;
 }
 
-function projectGalaxyPositions(jokes: Joke[]): GalaxyPosition[] {
+function fallbackClusterAnchor(slug: string): GalaxyPosition {
+  const y = 2 * hashToUnit(slug, 71) - 1;
+  const angle = 2 * Math.PI * hashToUnit(slug, 97);
+  const ring = Math.sqrt(Math.max(0, 1 - y * y));
+  return [
+    Math.cos(angle) * ring * CLUSTER_CENTER_RADIUS,
+    y * CLUSTER_CENTER_RADIUS,
+    Math.sin(angle) * ring * CLUSTER_CENTER_RADIUS,
+  ];
+}
+
+function boundedLocalPosition(point: GalaxyPosition): GalaxyPosition {
+  const magnitude = Math.hypot(...point);
+  if (!Number.isFinite(magnitude) || magnitude < 1e-8) return [0, 0, 0];
+  const boundedMagnitude = CLUSTER_LOCAL_RADIUS * Math.tanh(magnitude / CLUSTER_LOCAL_RADIUS);
+  const scale = boundedMagnitude / magnitude;
+  return point.map((value) => value * scale) as GalaxyPosition;
+}
+
+function fallbackLocalPosition(id: string): GalaxyPosition {
+  const point = fallbackPosition(id);
+  const magnitude = Math.hypot(...point);
+  const radius = CLUSTER_LOCAL_RADIUS * 0.82;
+  return point.map((value) => (value / magnitude) * radius) as GalaxyPosition;
+}
+
+function jokeJitter(id: string): GalaxyPosition {
+  const vertical = 2 * hashToUnit(id, 2) - 1;
+  const angle = 2 * Math.PI * hashToUnit(id, 3);
+  const ring = Math.sqrt(Math.max(0, 1 - vertical * vertical));
+  const radius = CLUSTER_JITTER_MIN + hashToUnit(id, 4) * CLUSTER_JITTER_RANGE;
+  return [ring * Math.cos(angle) * radius, vertical * radius, ring * Math.sin(angle) * radius];
+}
+
+// PCA keeps semantic neighborhoods, stable anchors reserve an island per cluster, and deterministic fallbacks prevent zero-coordinate piles.
+function projectGalaxyPositions(jokes: Joke[], clusters: Cluster[]): GalaxyPosition[] {
   if (jokes.length === 0) return [];
   if (jokes.length === 1) return [[0, 0, 0]];
 
+  const anchors = clusterAnchors(clusters);
   const coordinates = jokes.map((joke, index) => {
-    const angle = index * 2.4;
+    const id = joke.id || String(index);
+    const rawPosition: GalaxyPosition = [joke.posX, joke.posY, joke.posZ];
+    const hasProjection = rawPosition.every(Number.isFinite) && Math.hypot(...rawPosition) > 1e-5;
+    const semantic = hasProjection ? boundedLocalPosition(rawPosition) : fallbackLocalPosition(id);
+    const anchor = anchors.get(joke.cluster.slug) ?? fallbackClusterAnchor(joke.cluster.slug);
+    const jitter = jokeJitter(id);
     return [
-      Number.isFinite(joke.posX) ? joke.posX : Math.cos(angle) * 0.5,
-      Number.isFinite(joke.posY) ? joke.posY : Math.sin(angle) * 0.4,
-      Number.isFinite(joke.posZ) ? joke.posZ : Math.cos(angle * 0.7) * 0.4,
+      anchor[0] + semantic[0] + jitter[0],
+      anchor[1] + semantic[1] + jitter[1],
+      anchor[2] + semantic[2] + jitter[2],
     ] as GalaxyPosition;
   });
-  const axes = [0, 1, 2].map((axis) => coordinates.map((point) => point[axis]).sort((a, b) => a - b));
-  const lower = axes.map((axis) => quantile(axis, 0.02));
-  const upper = axes.map((axis) => quantile(axis, 0.98));
+
+  const lower = [0, 1, 2].map((axis) => Math.min(...coordinates.map((point) => point[axis])));
+  const upper = [0, 1, 2].map((axis) => Math.max(...coordinates.map((point) => point[axis])));
   const center = lower.map((value, axis) => (value + upper[axis]) / 2);
   const span = Math.max(...lower.map((value, axis) => upper[axis] - value));
 
@@ -153,7 +208,7 @@ export function Galaxy({
     const pointGeometry = new THREE.SphereGeometry(0.065, 12, 10);
     const pointMeshes: THREE.Mesh[] = [];
     const jokeForMesh = new Map<THREE.Object3D, Joke>();
-    const layoutPositions = projectGalaxyPositions(jokes);
+    const layoutPositions = projectGalaxyPositions(jokes, clusters);
     const visibleJokes = jokes;
     visibleJokes.forEach((joke, index) => {
       const currentHighlights = highlightedIdsRef.current;
@@ -406,7 +461,7 @@ export function Galaxy({
       renderer.domElement.remove();
       setIsReady(false);
     };
-  }, [jokes]);
+  }, [jokes, clusters]);
 
   return <div className={`galaxy-viewport ${isReady ? 'is-ready' : ''}`} ref={mountRef}>
     {!isReady && <div className="galaxy-fallback" aria-hidden="true"><span className="fallback-orbit orbit-one" /><span className="fallback-orbit orbit-two" /><span className="fallback-core" /></div>}

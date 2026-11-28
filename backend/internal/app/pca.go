@@ -13,9 +13,22 @@ import (
 
 const pcaCoordinateScale = 25.0
 const pcaMaxIterations = 512
+const embeddingTextVersion = 2
 
-func embeddingText(text string, triggers []string) string {
-	return "Темы: " + strings.Join(triggers, ", ") + ". " + text
+func embeddingText(text string, triggers []string, cluster Cluster) string {
+	label := strings.TrimSpace(cluster.Name)
+	if label == "" {
+		label = strings.ReplaceAll(strings.TrimSpace(cluster.Slug), "-", " ")
+	}
+	prefix := ""
+	if label != "" {
+		prefix = "Кластер: " + label
+		if slug := strings.TrimSpace(cluster.Slug); slug != "" && !strings.EqualFold(slug, label) {
+			prefix += " (" + slug + ")"
+		}
+		prefix += ". "
+	}
+	return prefix + "Темы: " + strings.Join(triggers, ", ") + ". " + text
 }
 
 func isUsableEmbedding(values []float32) bool {
@@ -36,12 +49,12 @@ func isLegacyHashEmbedding(joke Joke) bool {
 	if len(joke.Embedding) != embeddingDimensions*4 {
 		return false
 	}
-	legacy := embeddingBytes(hashEmbedding(embeddingText(joke.Text, joke.Triggers)))
+	legacy := embeddingBytes(hashEmbedding(embeddingText(joke.Text, joke.Triggers, joke.Cluster)))
 	return bytes.Equal(joke.Embedding, legacy)
 }
 
 func storedSemanticVector(joke Joke) ([]float32, bool) {
-	if isLegacyHashEmbedding(joke) {
+	if joke.EmbeddingVersion != embeddingTextVersion || isLegacyHashEmbedding(joke) {
 		return nil, false
 	}
 	vector := vectorFromBytes(joke.Embedding)
@@ -63,8 +76,8 @@ type pcaRecord struct {
 
 // calculateEmbeddingPCA computes the mean and the leading three eigenvectors of
 // the embedding covariance matrix. It uses a dense covariance matrix and
-// deterministic power iteration with rank-one deflation, so no cluster labels
-// or external numerical libraries affect the projection.
+// deterministic power iteration with rank-one deflation. Cluster labels enter
+// the document vectors; explicit cluster anchors are applied by the map renderer.
 func calculateEmbeddingPCA(vectors [][]float32) ([]float64, [3][]float64, bool) {
 	mean := make([]float64, embeddingDimensions)
 	components := canonicalPCAComponents()

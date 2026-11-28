@@ -29,17 +29,18 @@ func newSearchTestServer(t *testing.T) *Server {
 
 func saunaJoke() Joke {
 	joke := Joke{
-		ID:       "1364",
-		Text:     "Полина пошла с тремя мужиками в баню и вообще не парилась.",
-		Triggers: []string{"париться", "баня", "парилка"},
-		Cluster:  Cluster{ID: 1, Name: "Каламбуры и игра слов", Slug: "puns"},
-		Author:   Author{ID: "1", Username: "Автор"},
+		ID:               "1364",
+		Text:             "Полина пошла с тремя мужиками в баню и вообще не парилась.",
+		Triggers:         []string{"париться", "баня", "парилка"},
+		Cluster:          Cluster{ID: 1, Name: "Каламбуры и игра слов", Slug: "puns"},
+		Author:           Author{ID: "1", Username: "Автор"},
+		EmbeddingVersion: embeddingTextVersion,
 	}
-	joke.Embedding = embeddingBytes(hashEmbedding(embeddingText(joke.Text, joke.Triggers)))
+	joke.Embedding = embeddingBytes(hashEmbedding(embeddingText(joke.Text, joke.Triggers, joke.Cluster)))
 	return joke
 }
 
-func successfulEmbeddingTransport(t *testing.T) searchTestRoundTripper {
+func successfulEmbeddingTransport(t *testing.T, captureText ...func(string)) searchTestRoundTripper {
 	t.Helper()
 	return func(request *http.Request) (*http.Response, error) {
 		var payload struct {
@@ -48,6 +49,9 @@ func successfulEmbeddingTransport(t *testing.T) searchTestRoundTripper {
 		}
 		if err := json.NewDecoder(request.Body).Decode(&payload); err != nil {
 			return nil, err
+		}
+		if len(captureText) > 0 && captureText[0] != nil {
+			captureText[0](payload.Text)
 		}
 		if !strings.Contains(payload.ModelURI, "text-search-") {
 			t.Fatalf("unexpected embedding model URI %q", payload.ModelURI)
@@ -93,6 +97,31 @@ func TestStoredSemanticVectorRejectsLegacyHashEmbedding(t *testing.T) {
 	joke := saunaJoke()
 	if _, ok := storedSemanticVector(joke); ok {
 		t.Fatal("legacy hash embedding was accepted as a semantic vector")
+	}
+}
+
+func TestStoredSemanticVectorRejectsOldEmbeddingVersion(t *testing.T) {
+	joke := saunaJoke()
+	oldVector := make([]float32, embeddingDimensions)
+	oldVector[0] = 1
+	joke.Embedding = embeddingBytes(oldVector)
+	joke.EmbeddingVersion = embeddingTextVersion - 1
+	if _, ok := storedSemanticVector(joke); ok {
+		t.Fatal("embedding from an older text format was accepted as current")
+	}
+}
+
+func TestEmbeddingTextIncludesClusterNameAndSlug(t *testing.T) {
+	cluster := Cluster{Name: "IT и программисты", Slug: "it"}
+	document := embeddingText("Шутка о коде", []string{"код"}, cluster)
+	for _, part := range []string{"Кластер: IT и программисты", "(it)", "Темы: код", "Шутка о коде"} {
+		if !strings.Contains(document, part) {
+			t.Errorf("embedding text %q does not contain cluster-aware part %q", document, part)
+		}
+	}
+	other := embeddingText("Шутка о коде", []string{"код"}, Cluster{Name: "Каламбуры и игра слов", Slug: "puns"})
+	if document == other {
+		t.Fatal("embedding text did not change when the cluster changed")
 	}
 }
 
@@ -156,13 +185,68 @@ func TestSemanticModePrioritizesDirectTriggerMatchAlongsideVectors(t *testing.T)
 	}
 }
 
+func TestBackfillRecomputesPCAAfterAllStaleVectorsAreReindexed(t *testing.T) {
+	server := newSearchTestServer(t)
+	requestCount := 0
+	transport := searchTestRoundTripper(func(request *http.Request) (*http.Response, error) {
+		requestCount++
+		values := make([]float32, embeddingDimensions)
+		if requestCount <= 2 {
+			values[0] = 1
+		} else {
+			values[1] = 1
+		}
+		body, err := json.Marshal(struct {
+			Embedding []float32 `json:"embedding"`
+		}{Embedding: values})
+		if err != nil {
+			return nil, err
+		}
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     make(http.Header),
+			Body:       io.NopCloser(bytes.NewReader(body)),
+			Request:    request,
+		}, nil
+	})
+	configureSearchEmbeddings(server, transport)
+	for _, id := range []string{"1", "2", "3"} {
+		server.cacheJoke(Joke{
+			ID:               id,
+			Text:             "Старая шутка " + id,
+			Cluster:          Cluster{ID: 1, Name: "Каламбуры и игра слов", Slug: "puns"},
+			EmbeddingVersion: embeddingTextVersion - 1,
+		})
+	}
+
+	server.reindexMissingEmbeddings()
+
+	server.mu.RLock()
+	initialized := server.pcaInitialized
+	positions := [][3]float64{server.coordinates[1], server.coordinates[2], server.coordinates[3]}
+	server.mu.RUnlock()
+	if requestCount != 3 {
+		t.Fatalf("embedding request count = %d, want 3 stale records reindexed", requestCount)
+	}
+	if !initialized {
+		t.Fatal("PCA basis was not recomputed after the backfill introduced nondegenerate vectors")
+	}
+	if positions[0] != positions[1] || positions[0] == positions[2] {
+		t.Fatalf("recomputed positions = %v, want identical vectors together and the different vector apart", positions)
+	}
+}
+
 func TestMissingLegacyEmbeddingIsBackfilled(t *testing.T) {
 	server := newSearchTestServer(t)
-	configureSearchEmbeddings(server, successfulEmbeddingTransport(t))
+	var embeddedDocument string
+	configureSearchEmbeddings(server, successfulEmbeddingTransport(t, func(text string) { embeddedDocument = text }))
 	server.cacheJoke(saunaJoke())
 
 	server.reindexMissingEmbeddings()
 
+	if !strings.Contains(embeddedDocument, "Кластер: Каламбуры и игра слов") {
+		t.Fatalf("backfill embedding document = %q, want the joke's cluster included", embeddedDocument)
+	}
 	if !server.hasSemanticVector(1364) {
 		t.Fatal("backfilled joke still has no usable semantic vector")
 	}
@@ -172,6 +256,9 @@ func TestMissingLegacyEmbeddingIsBackfilled(t *testing.T) {
 	}
 	if len(joke.Embedding) != embeddingDimensions*4 || isLegacyHashEmbedding(joke) {
 		t.Fatal("backfilled joke does not contain a real document embedding")
+	}
+	if joke.EmbeddingVersion != embeddingTextVersion {
+		t.Fatalf("backfilled embedding version = %d, want %d", joke.EmbeddingVersion, embeddingTextVersion)
 	}
 	if server.hasMissingSemanticVectors() {
 		t.Fatal("missing semantic vectors remain after backfilling the only joke")

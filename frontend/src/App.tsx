@@ -814,7 +814,7 @@ function HomePage(props: {
 
     <section className="explore-grid">
       <div className="panel galaxy-panel">
-        <div className="panel-heading galaxy-heading"><div><div className="panel-title-line"><span className="orbit-mark"><span /></span><h2>Карта юмора</h2><span className="live-pill"><span />{allJokes.length ? 'В эфире' : 'Пока пусто'}</span></div><p>Каждая точка — шутка. Рядом те, что говорят на похожем языке.</p></div><button className="icon-button muted-icon-button" onClick={chooseRandomGalaxyJoke} disabled={!galaxyJokes.length} aria-label="Случайная шутка"><Sparkles size={16} /></button></div>
+        <div className="panel-heading galaxy-heading"><div><div className="panel-title-line"><span className="orbit-mark"><span /></span><h2>Карта юмора</h2><span className="live-pill"><span />{allJokes.length ? 'В эфире' : 'Пока пусто'}</span></div><p>Кластеры разнесены по карте, а похожие шутки собираются рядом внутри каждой темы.</p></div><button className="icon-button muted-icon-button" onClick={chooseRandomGalaxyJoke} disabled={!galaxyJokes.length} aria-label="Случайная шутка"><Sparkles size={16} /></button></div>
         <div className="map-collection-controls">
           <span className={`map-collection-status ${mapCollectionError ? 'map-collection-status-error' : ''}`} role="status" aria-live="polite">
             {mapCollectionLoading ? <LoaderCircle size={13} className="spin" /> : mapCollectionError ? <Info size={13} /> : mapCollectionCount !== null ? <Check size={13} /> : null}
