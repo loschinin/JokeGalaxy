@@ -35,18 +35,12 @@ func (s *Server) handleCSVImport(w http.ResponseWriter, r *http.Request) {
 	rows, err := reader.ReadAll()
 	if err != nil { writeJSON(w, http.StatusBadRequest, map[string]string{"error": "CSV повреждён. Проверьте разделитель «;» и кодировку UTF-8."}); return }
 	if len(rows) == 0 { writeJSON(w, http.StatusBadRequest, map[string]string{"error": "В файле нет строк для импорта."}); return }
-	start := 0
-	if len(rows[0]) > 0 && strings.EqualFold(strings.TrimSpace(rows[0][0]), "id") { start = 1 }
-	items := make([]csvJoke, 0, len(rows)-start)
-	for index, fields := range rows[start:] {
-		if len(fields) < 4 { continue }
-		text := strings.TrimSpace(fields[1])
-		if text == "" { continue }
-		if len([]rune(text)) > 1400 { continue }
-		items = append(items, csvJoke{sourceID: strings.TrimSpace(fields[0]), text: text, triggers: parseCSVTriggers(fields[2]), cluster: strings.TrimSpace(fields[3])})
-		if len(items) > 50000 { writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "В одном задании допускается не более 50 000 строк."}); return }
-		_ = index
+	items, err := parseCSVJokes(rows)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
 	}
+	if len(items) > 50000 { writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "В одном задании допускается не более 50 000 строк."}); return }
 	if len(items) == 0 { writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Не нашлось строк с колонками id;text;triggers;cluster."}); return }
 	jobID, err := newIdempotenceKey()
 	if err != nil { writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Не удалось создать задание импорта."}); return }
@@ -63,6 +57,82 @@ func (s *Server) handleCSVImport(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock(); s.imports[jobID] = status; s.mu.Unlock()
 	go s.processCSVImport(context.Background(), jobID, user, items)
 	writeJSON(w, http.StatusAccepted, map[string]any{"job_id": jobID, "status": "queued", "total_rows": len(items)})
+}
+
+type csvColumns struct {
+	sourceID int
+	text     int
+	triggers int
+	cluster  int
+}
+
+func parseCSVJokes(rows [][]string) ([]csvJoke, error) {
+	if len(rows) == 0 {
+		return nil, nil
+	}
+	columns := csvColumns{sourceID: 0, text: 1, triggers: 2, cluster: 3}
+	start := 0
+	if header, recognized, err := parseCSVHeader(rows[0]); recognized {
+		if err != nil {
+			return nil, err
+		}
+		columns = header
+		start = 1
+	}
+
+	items := make([]csvJoke, 0, len(rows)-start)
+	for _, fields := range rows[start:] {
+		if columns.text >= len(fields) || columns.cluster >= len(fields) {
+			continue
+		}
+		text := strings.TrimSpace(csvField(fields, columns.text))
+		if text == "" || len([]rune(text)) > 1400 {
+			continue
+		}
+		items = append(items, csvJoke{
+			sourceID: strings.TrimSpace(csvField(fields, columns.sourceID)),
+			text:     text,
+			triggers: parseCSVTriggers(csvField(fields, columns.triggers)),
+			cluster:  strings.TrimSpace(csvField(fields, columns.cluster)),
+		})
+	}
+	return items, nil
+}
+
+func parseCSVHeader(fields []string) (csvColumns, bool, error) {
+	columns := csvColumns{sourceID: -1, text: -1, triggers: -1, cluster: -1}
+	recognized := false
+	for index, field := range fields {
+		header := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(field), "\ufeff")))
+		switch header {
+		case "id":
+			columns.sourceID = index
+			recognized = true
+		case "text":
+			columns.text = index
+			recognized = true
+		case "triggers":
+			columns.triggers = index
+			recognized = true
+		case "cluster":
+			columns.cluster = index
+			recognized = true
+		}
+	}
+	if !recognized {
+		return csvColumns{}, false, nil
+	}
+	if columns.text < 0 || columns.cluster < 0 {
+		return csvColumns{}, true, fmt.Errorf("Заголовок CSV должен содержать колонки text и cluster.")
+	}
+	return columns, true, nil
+}
+
+func csvField(fields []string, index int) string {
+	if index < 0 || index >= len(fields) {
+		return ""
+	}
+	return fields[index]
 }
 
 func parseCSVTriggers(value string) []string {
@@ -91,7 +161,7 @@ func (s *Server) processCSVImport(ctx context.Context, jobID string, user User, 
 		cluster, ok := s.clusters[clusterSlug]
 		if !ok { cluster = s.clusters["puns"] }
 		if len(triggers) == 0 { triggers = fallbackTriggers(item.text) }
-		document := embeddingText(item.text, triggers)
+		document := embeddingText(item.text, triggers, cluster)
 		vector, err := s.ai.Embed(ctx, document, false)
 		embedding := semanticEmbeddingBytes(vector, err)
 		if embedding == nil {
@@ -150,10 +220,10 @@ func resolveClusterSlug(raw string, clusters []Cluster) string {
 }
 
 func (s *Server) importJoke(ctx context.Context, user User, text string, triggers []string, cluster Cluster, embedding []byte, position [3]float64, duplicate bool) (Joke, error) {
-	joke := Joke{Text: text, Triggers: triggers, Cluster: cluster, Author: Author{ID: strconv.FormatInt(user.ID, 10), Username: user.Username, AvatarURL: user.AvatarURL}, UserID: user.ID, CreatedAt: time.Now(), PosX: position[0], PosY: position[1], PosZ: position[2], Embedding: embedding, IsDuplicate: duplicate}
+	joke := Joke{Text: text, Triggers: triggers, Cluster: cluster, Author: Author{ID: strconv.FormatInt(user.ID, 10), Username: user.Username, AvatarURL: user.AvatarURL}, UserID: user.ID, CreatedAt: time.Now(), PosX: position[0], PosY: position[1], PosZ: position[2], Embedding: embedding, EmbeddingVersion: embeddingTextVersion, IsDuplicate: duplicate}
 	if s.db != nil {
 		var id int64
-		if err := s.db.QueryRowContext(ctx, `INSERT INTO jokes (user_id,text,triggers,cluster,pos_x,pos_y,pos_z,embedding,is_duplicate) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id,created_at`, user.ID, text, triggers, cluster.Slug, position[0], position[1], position[2], joke.Embedding, duplicate).Scan(&id, &joke.CreatedAt); err != nil { return Joke{}, err }
+		if err := s.db.QueryRowContext(ctx, `INSERT INTO jokes (user_id,text,triggers,cluster,pos_x,pos_y,pos_z,embedding,embedding_version,is_duplicate) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id,created_at`, user.ID, text, triggers, cluster.Slug, position[0], position[1], position[2], joke.Embedding, joke.EmbeddingVersion, duplicate).Scan(&id, &joke.CreatedAt); err != nil { return Joke{}, err }
 		joke.ID = strconv.FormatInt(id, 10)
 	} else { joke.ID = strconv.FormatInt(s.newJokeID(), 10) }
 	return joke, nil
