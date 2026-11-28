@@ -77,7 +77,7 @@ type pcaRecord struct {
 // calculateEmbeddingPCA computes the mean and the leading three eigenvectors of
 // the embedding covariance matrix. It uses a dense covariance matrix and
 // deterministic power iteration with rank-one deflation. Cluster labels enter
-// the document vectors; explicit cluster anchors are applied by the map renderer.
+// the document vectors; the map renderer preserves this projection's geometry.
 func calculateEmbeddingPCA(vectors [][]float32) ([]float64, [3][]float64, bool) {
 	mean := make([]float64, embeddingDimensions)
 	components := canonicalPCAComponents()

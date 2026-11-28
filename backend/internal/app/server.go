@@ -267,8 +267,8 @@ func (s *Server) hasSemanticVector(id int64) bool {
 func (s *Server) hasMissingSemanticVectors() bool {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	for id, joke := range s.jokes {
-		if !joke.IsDuplicate && !isUsableEmbedding(s.vectors[id]) { return true }
+	for id := range s.jokes {
+		if !isUsableEmbedding(s.vectors[id]) { return true }
 	}
 	return false
 }
@@ -280,7 +280,7 @@ func (s *Server) nextJokeNeedingEmbedding(skip map[int64]bool) (Joke, bool) {
 	var selectedID int64
 	found := false
 	for id, joke := range s.jokes {
-		if joke.IsDuplicate || skip[id] || isUsableEmbedding(s.vectors[id]) { continue }
+		if skip[id] || isUsableEmbedding(s.vectors[id]) { continue }
 		if !found || id < selectedID { selected, selectedID, found = joke, id, true }
 	}
 	return selected, found
