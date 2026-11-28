@@ -556,6 +556,13 @@ function App() {
     setShowMobileMenu(false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+  const clearTagFilters = () => {
+    setActiveTriggers([]);
+    const url = new URL(window.location.href);
+    url.pathname = '/';
+    url.searchParams.delete('tag');
+    window.history.pushState({}, '', `${url.pathname}${url.search}${url.hash}`);
+  };
   const shareJoke = async (id: string) => {
     const url = `${window.location.origin}/joke/${encodeURIComponent(id)}`;
     try {
@@ -663,7 +670,7 @@ function App() {
 
         <div className="content-wrap">
           {page === 'home' && <HomePage
-            allJokes={allJokes} mapCollectionLoading={mapCollectionLoading} mapCollectionCount={mapCollectionCount} mapCollectionError={mapCollectionError} backendAvailable={backendAvailable} onShowAllJokes={() => setMapRefreshRequest((request) => request + 1)}
+            allJokes={allJokes} mapCollectionLoading={mapCollectionLoading} mapCollectionCount={mapCollectionCount} mapCollectionError={mapCollectionError} backendAvailable={backendAvailable} onRefreshMapCollection={() => setMapRefreshRequest((request) => request + 1)} onClearTags={clearTagFilters}
             filteredJokes={filteredJokes} popularTriggers={popularTriggers} visibleCount={visibleCount} setVisibleCount={setVisibleCount}
             selectedJoke={selectedJoke} setSelectedJoke={setSelectedJoke} hoveredJoke={hoveredJoke} setHoveredJoke={setHoveredJoke}
             searchText={searchText} setSearchText={setSearchText} searchInputRef={searchInputRef} submittedQuery={submittedQuery}
@@ -699,7 +706,8 @@ function App() {
 
 function HomePage(props: {
   allJokes: Joke[]; mapCollectionLoading: boolean; mapCollectionCount: number | null; mapCollectionError: string; backendAvailable: boolean;
-  onShowAllJokes: () => void; filteredJokes: Joke[]; popularTriggers: string[]; visibleCount: number; setVisibleCount: React.Dispatch<React.SetStateAction<number>>;
+  onRefreshMapCollection: () => void; onClearTags: () => void; filteredJokes: Joke[]; popularTriggers: string[];
+  visibleCount: number; setVisibleCount: React.Dispatch<React.SetStateAction<number>>;
   selectedJoke: Joke | null; setSelectedJoke: (joke: Joke | null) => void; hoveredJoke: Joke | null; setHoveredJoke: (joke: Joke | null) => void;
   searchText: string; setSearchText: (value: string) => void; searchInputRef: React.RefObject<HTMLInputElement>; submittedQuery: string;
   searchMode: SearchMode; setSearchMode: (mode: SearchMode) => void; searchResponse: JokeSearchResponse | null; allSearchResultIds: Set<string>;
@@ -712,7 +720,7 @@ function HomePage(props: {
   onClear: () => void;
 }) {
   const {
-    allJokes, mapCollectionLoading, mapCollectionCount, mapCollectionError, backendAvailable, onShowAllJokes,
+    allJokes, mapCollectionLoading, mapCollectionCount, mapCollectionError, backendAvailable, onRefreshMapCollection, onClearTags,
     filteredJokes, popularTriggers, visibleCount, setVisibleCount, selectedJoke, setSelectedJoke, hoveredJoke, setHoveredJoke,
     searchText, setSearchText, searchInputRef, submittedQuery, searchMode, setSearchMode, searchResponse, allSearchResultIds,
     isSearching, runSearch, activeTriggers, clusterFilters, setClusterFilters, sortMode, setSortMode, onlyMine, setOnlyMine,
@@ -733,13 +741,6 @@ function HomePage(props: {
       : galaxyJokes;
     setSelectedJoke(alternatives[Math.floor(Math.random() * alternatives.length)]);
   };
-  const showAllJokes = () => {
-    onClear();
-    setOnlyMine(false);
-    setShowClusterMenu(false);
-    onShowAllJokes();
-  };
-
   useEffect(() => {
     const nextSelection = galaxyJokes[0] ?? null;
     if (selectedJoke && galaxyJokes.some((joke) => joke.id === selectedJoke.id)) return;
@@ -785,10 +786,15 @@ function HomePage(props: {
       {isSearching && <div className="search-loading"><LoaderCircle size={16} className="spin" /> Подбираем смысловые совпадения…</div>}
     </section>}
 
-    {popularTriggers.length > 0 && <div className="popular-row"><div className="popular-label"><Tags size={14} /><span>ПОПУЛЯРНОЕ</span></div><div className="popular-tags">{popularTriggers.map((tag, index) => {
-      const selected = activeTriggers.some((trigger) => normalizeTrigger(trigger) === normalizeTrigger(tag));
-      return <button key={tag} aria-pressed={selected} className={`popular-tag ${selected ? 'popular-tag-active' : ''}`} onClick={() => onTag(tag)}><span className={`popular-dot pop-dot-${index % 4}`} />{tag}</button>;
-    })}</div><button className="all-tags-link" onClick={() => setShowClusterMenu((value) => !value)}>Фильтры <ChevronDown size={13} /></button></div>}
+    {(popularTriggers.length > 0 || activeTriggers.length > 0) && <div className="popular-row">
+      {popularTriggers.length > 0 && <div className="popular-label" title="Показаны 20 самых частых смысловых тегов из коллекции."><Tags size={14} /><span>ТОП-20 ТЕГОВ</span></div>}
+      <div className="popular-tags">{popularTriggers.map((tag, index) => {
+        const selected = activeTriggers.some((trigger) => normalizeTrigger(trigger) === normalizeTrigger(tag));
+        return <button key={tag} aria-pressed={selected} className={`popular-tag ${selected ? 'popular-tag-active' : ''}`} onClick={() => onTag(tag)}><span className={`popular-dot pop-dot-${index % 4}`} />{tag}</button>;
+      })}</div>
+      {activeTriggers.length > 0 && <button type="button" className="clear-tags-button" onClick={onClearTags} aria-label={`Сбросить выбранные теги: ${activeTriggers.length}`}><X size={13} />Сбросить теги</button>}
+      <button className="all-tags-link" onClick={() => setShowClusterMenu((value) => !value)}>Фильтры <ChevronDown size={13} /></button>
+    </div>}
 
     <div className="filter-panel">
       <div className="filter-left">
@@ -811,10 +817,7 @@ function HomePage(props: {
             {mapCollectionLoading ? <LoaderCircle size={13} className="spin" /> : mapCollectionError ? <Info size={13} /> : mapCollectionCount !== null ? <Check size={13} /> : null}
             <span>{mapCollectionLoading ? 'Запрашиваем полную коллекцию с сервера…' : mapCollectionError || (mapCollectionCount !== null ? `Загружено с сервера: ${mapCollectionCount.toLocaleString('ru-RU')}.` : backendAvailable ? 'Коллекция карты ещё не загружена.' : 'Нет подключения к серверу карты.')}</span>
           </span>
-          <button type="button" className="button button-secondary button-small map-show-all-button" onClick={showAllJokes} disabled={!backendAvailable || mapCollectionLoading}>
-            {mapCollectionLoading ? <LoaderCircle size={13} className="spin" /> : <ArrowRight size={13} />}
-            {mapCollectionLoading ? 'Загрузка…' : 'Показать все шутки'}
-          </button>
+          {mapCollectionError && <button type="button" className="button button-ghost button-small map-retry-button" onClick={onRefreshMapCollection} disabled={!backendAvailable || mapCollectionLoading}>{mapCollectionLoading ? <LoaderCircle size={13} className="spin" /> : <ArrowRight size={13} />}Повторить загрузку</button>}
         </div>
         <div className="galaxy-stage"><Suspense fallback={<div className="galaxy-loading">Загружаем трёхмерную карту…</div>}><Galaxy
           jokes={galaxyJokes}
