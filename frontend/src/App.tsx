@@ -266,17 +266,12 @@ function App() {
 
     const loadMapCollection = async () => {
       const collection = new Map<string, Joke>();
-      let currentPage = 1;
       try {
-        while (true) {
-          const response = await fetch(`/api/map/jokes?page=${currentPage}&limit=50`, { signal: controller.signal });
-          if (!response.ok) throw new Error('Не удалось загрузить все шутки для карты.');
-          const payload = await response.json();
-          if (!Array.isArray(payload?.jokes)) throw new Error('Сервер вернул некорректный список шуток.');
-          payload.jokes.forEach((joke: Joke) => collection.set(joke.id, joke));
-          if (!payload.has_more) break;
-          currentPage += 1;
-        }
+        const response = await fetch('/api/map/jokes?page=1&limit=5000', { signal: controller.signal });
+        if (!response.ok) throw new Error('Не удалось загрузить все шутки для карты.');
+        const payload = await response.json();
+        if (!Array.isArray(payload?.jokes)) throw new Error('Сервер вернул некорректный список шуток.');
+        payload.jokes.forEach((joke: Joke) => collection.set(joke.id, joke));
         if (!active) return;
         mapJokesLoadedRef.current = true;
         setAllJokes((current) => {
