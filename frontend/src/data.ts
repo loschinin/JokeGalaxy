@@ -13,6 +13,22 @@ export const clusters = [
   { id: 9, name: 'Черный юмор и философия', slug: 'dark-philosophy', color: '#B0BEC5', description: 'Сарказм, цинизм, старость и экзистенциальная ирония.' },
 ];
 
+const clusterShortLabels: Record<string, string> = {
+  puns: 'Каламбуры',
+  it: 'IT',
+  relationships: 'Отношения',
+  medicine: 'Врачи',
+  'work-money': 'Работа',
+  politics: 'Политика',
+  'study-army': 'Школа',
+  heroes: 'Кино',
+  'dark-philosophy': 'Черный юмор',
+};
+
+export function shortClusterName(slug: string, fallbackName: string): string {
+  return clusterShortLabels[slug] ?? fallbackName.split(/[, ]/)[0] ?? fallbackName;
+}
+
 export const defaultSearchMode: SearchMode = 'hybrid';
 export const defaultSort: SortMode = 'newest';
 

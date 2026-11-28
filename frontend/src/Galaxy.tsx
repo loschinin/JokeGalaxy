@@ -1,10 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, LoaderCircle, Maximize2, Minimize2, Search, X } from 'lucide-react';
 import * as THREE from 'three';
-import type { Joke } from './types';
+import { shortClusterName } from './data';
+import type { Cluster, Joke } from './types';
 
 interface GalaxyProps {
   jokes: Joke[];
+  clusters: Cluster[];
+  selectedClusterSlugs: string[];
+  onToggleCluster: (slug: string) => void;
+  onClearClusterFilters: () => void;
   selectedId?: string;
   highlightedIds?: Set<string>;
   searchText: string;
@@ -75,7 +80,8 @@ function projectGalaxyPositions(jokes: Joke[]): GalaxyPosition[] {
 }
 
 export function Galaxy({
-  jokes, selectedId, highlightedIds, searchText, submittedQuery, isSearching,
+  jokes, clusters, selectedClusterSlugs, onToggleCluster, onClearClusterFilters,
+  selectedId, highlightedIds, searchText, submittedQuery, isSearching,
   onSearchTextChange, onSearch, onSelect, onHover,
 }: GalaxyProps) {
   const mountRef = useRef<HTMLDivElement>(null);
@@ -338,7 +344,7 @@ export function Galaxy({
           const infoHeight = selectedInfo.offsetHeight;
           const gap = 14;
           const margin = 12;
-          const safeTop = document.fullscreenElement === mount ? (width <= 640 ? 154 : 106) : 88;
+          const safeTop = document.fullscreenElement === mount ? (width <= 640 ? 224 : 164) : 88;
           const safeBottom = 44;
           const canPlaceRight = lastSelectedAnchor.x + gap + infoWidth <= width - margin;
           const canPlaceLeft = lastSelectedAnchor.x - gap - infoWidth >= margin;
@@ -460,6 +466,25 @@ export function Galaxy({
         : visibleSearchCount
           ? <>Подсвечено {visibleSearchCount} точек · «{submittedQuery}»</>
           : <>На карте нет совпадений · «{submittedQuery}»</>}
+    </div>}
+    {isFullscreen && <div className="galaxy-fullscreen-clusters" role="group" aria-label="Фильтры кластеров карты">
+      <span className="galaxy-fullscreen-cluster-heading">КЛАСТЕРЫ</span>
+      <div className="galaxy-fullscreen-cluster-list">
+        {clusters.map((cluster) => {
+          const selected = selectedClusterSlugs.includes(cluster.slug);
+          const muted = selectedClusterSlugs.length > 0 && !selected;
+          return <button
+            key={cluster.slug}
+            type="button"
+            className={`galaxy-fullscreen-cluster ${selected ? 'galaxy-fullscreen-cluster-active' : muted ? 'galaxy-fullscreen-cluster-muted' : ''}`}
+            onClick={() => onToggleCluster(cluster.slug)}
+            aria-pressed={selected}
+            title={cluster.name}
+            aria-label={`${selected ? 'Убрать кластер из фильтра' : 'Добавить кластер в фильтр'}: ${cluster.name}`}
+          ><span style={{ backgroundColor: cluster.color }} aria-hidden="true" />{shortClusterName(cluster.slug, cluster.name)}</button>;
+        })}
+      </div>
+      {selectedClusterSlugs.length > 0 && <button type="button" className="galaxy-fullscreen-cluster-reset" onClick={onClearClusterFilters} title="Сбросить фильтр и показать все кластеры" aria-label="Показать все кластеры">Все</button>}
     </div>}
     <div className="galaxy-instructions"><span className="mouse-glyph">✣</span> Перетаскивайте · колесо — масштаб</div>
   </div>;
