@@ -35,9 +35,11 @@ Systemd-юнит задаёт несекретные параметры: `APP_EN
 
 1. Направить DNS `A`/`AAAA` для `jokegalaxy.ru` и `www.jokegalaxy.ru` на VPS. Внешний firewall должен пропускать веб-трафик на `80/443`; порт `8083` наружу не открывать — backend слушает только loopback.
 
-2. Если PostgreSQL ещё не настроен, запустить нативный сервис и создать роль/базу:
+2. Если PostgreSQL ещё не установлен, установить штатный пакет Ubuntu; затем запустить нативный сервис и создать роль/базу:
 
    ```bash
+   sudo apt update
+   sudo apt install -y postgresql
    sudo systemctl enable --now postgresql
    sudo -u postgres createuser --pwprompt jokegalaxy
    sudo -u postgres createdb --owner=jokegalaxy --port=5432 jokegalaxy
