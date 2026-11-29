@@ -6,7 +6,7 @@ import {
   Wand2, X, Zap,
 } from 'lucide-react';
 const Galaxy = lazy(() => import('./Galaxy').then((module) => ({ default: module.Galaxy })));
-import { analyzeJoke, searchJokes, suggestJokes, submitJoke, toggleJokeAction, updateJoke } from './api';
+import { analyzeJoke, searchJokes, suggestJokes, submitJoke, toggleJokeAction, updateAdminJoke, updateJoke } from './api';
 import { clusters, rankLocally, shortClusterName } from './data';
 import type { Author, Joke, JokeSearchResponse, SearchMode, SortMode } from './types';
 
@@ -1108,6 +1108,9 @@ function DetailPage({ joke, similar, onLike, onFavorite, onTag, onProfile, onOpe
 function AdminConsole({ jokes, setJokes, onlineMode, showToast, onRefreshTriggers }: { jokes: Joke[]; setJokes: React.Dispatch<React.SetStateAction<Joke[]>>; onlineMode: boolean; showToast: (message: string) => void; onRefreshTriggers: () => Promise<void> }) {
   const [moderationJokes, setModerationJokes] = useState<Joke[]>(jokes);
   const [moderationMessage, setModerationMessage] = useState('');
+  const [moderationSearch, setModerationSearch] = useState('');
+  const [appliedModerationSearch, setAppliedModerationSearch] = useState('');
+  const [editingAdminJoke, setEditingAdminJoke] = useState<Joke | null>(null);
   const [jokePage, setJokePage] = useState(1);
   const [jokeHasMore, setJokeHasMore] = useState(false);
   const [loadingJokes, setLoadingJokes] = useState(false);
@@ -1120,14 +1123,16 @@ function AdminConsole({ jokes, setJokes, onlineMode, showToast, onRefreshTrigger
   const inputRef = useRef<HTMLInputElement>(null);
   const moderationListRef = useRef<HTMLDivElement>(null);
 
-  const loadModerationPage = useCallback(async (page: number, append: boolean) => {
+  const loadModerationPage = useCallback(async (page: number, append: boolean, search = '') => {
     if (!onlineMode) {
       setModerationMessage('Каталог недоступен без сервера. Модерация откроется после запуска сервера и входа администратора.');
       return;
     }
     setLoadingJokes(true);
     try {
-      const response = await fetch(`/api/admin/jokes?page=${page}&limit=30`);
+      const params = new URLSearchParams({ page: String(page), limit: '30' });
+      if (search.trim()) params.set('q', search.trim());
+      const response = await fetch(`/api/admin/jokes?${params}`);
       const payload = await response.json().catch(() => null);
       if (!response.ok) throw new Error(payload?.error ?? 'Не удалось загрузить список шуток.');
       const batch: Joke[] = Array.isArray(payload?.jokes) ? payload.jokes : [];
@@ -1177,7 +1182,7 @@ function AdminConsole({ jokes, setJokes, onlineMode, showToast, onRefreshTrigger
         if (!status) return;
         const progress = status.total_rows ? Math.round(status.processed_rows * 100 / status.total_rows) : 0;
         const finished = status.status === 'completed' || status.status === 'failed';
-        setJob((current) => current ? { ...current, progress: finished ? 100 : progress, message: status.status === 'completed' ? `Импорт завершён: обработано ${status.processed_rows} строк.${status.error ? ` Ошибки: ${status.error}` : ''}` : status.status === 'failed' ? `Импорт завершился с ошибкой: ${status.error || 'не удалось обработать файл.'}` : `Обработано ${status.processed_rows} из ${status.total_rows}${status.error ? ` · ${status.error}` : ''}` } : current);
+        setJob((current) => current ? { ...current, progress: finished ? 100 : progress, message: status.status === 'completed' ? `Импорт завершён: обработано ${status.processed_rows} строк.${status.error ? ` Примечание: ${status.error}` : ''}` : status.status === 'failed' ? `Импорт завершился с ошибкой: ${status.error || 'не удалось обработать файл.'}` : `Обработано ${status.processed_rows} из ${status.total_rows}${status.error ? ` · ${status.error}` : ''}` } : current);
         if (finished) window.clearInterval(timer);
       }).catch(() => undefined);
     }, 1300);
@@ -1204,6 +1209,20 @@ function AdminConsole({ jokes, setJokes, onlineMode, showToast, onRefreshTrigger
     } finally { setUploadBusy(false); }
   };
 
+  const searchModeration = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const query = moderationSearch.trim();
+    setAppliedModerationSearch(query);
+    setJokePage(1);
+    void loadModerationPage(1, false, query);
+  };
+  const clearModerationSearch = () => {
+    setModerationSearch('');
+    setAppliedModerationSearch('');
+    setJokePage(1);
+    void loadModerationPage(1, false, '');
+  };
+
   const adminRequest = async (joke: Joke, method: 'PATCH' | 'DELETE', body?: Record<string, unknown>) => {
     if (!onlineMode) throw new Error('Модерация доступна после запуска сервера.');
     const response = await fetch(`/api/admin/jokes/${encodeURIComponent(joke.id)}`, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
@@ -1219,16 +1238,7 @@ function AdminConsole({ jokes, setJokes, onlineMode, showToast, onRefreshTrigger
     void onRefreshTriggers();
     return payload;
   };
-  const editJoke = async (joke: Joke) => {
-    const text = window.prompt('Измените текст шутки:', joke.text);
-    if (text === null || text.trim() === joke.text) return;
-    try { await adminRequest(joke, 'PATCH', { text: text.trim(), triggers: joke.triggers, cluster: joke.cluster.slug }); showToast('Изменения сохранены.'); }
-    catch (error) { showToast(error instanceof Error ? error.message : 'Не удалось изменить шутку.'); }
-  };
-  const toggleDuplicate = async (joke: Joke) => {
-    try { await adminRequest(joke, 'PATCH', { is_duplicate: !joke.isDuplicate }); showToast(joke.isDuplicate ? 'Отметка о дубле снята — шутка снова в коллекции.' : 'Отмечена как возможный дубль и скрыта из коллекции.'); }
-    catch (error) { showToast(error instanceof Error ? error.message : 'Не удалось обновить отметку.'); }
-  };
+  const editJoke = (joke: Joke) => setEditingAdminJoke(joke);
   const toggleAdult = async (joke: Joke) => {
     try { await adminRequest(joke, 'PATCH', { is_adult: !joke.isAdult }); showToast(joke.isAdult ? 'Метка 18+ снята.' : 'Шутка отмечена как 18+.'); }
     catch (error) { showToast(error instanceof Error ? error.message : 'Не удалось обновить метку 18+.'); }
@@ -1241,9 +1251,15 @@ function AdminConsole({ jokes, setJokes, onlineMode, showToast, onRefreshTrigger
   const paymentStatusLabel = (status: string) => ({ succeeded: 'Оплачен', pending: 'Ожидает оплаты', canceled: 'Отменён', failed: 'Ошибка оплаты' }[status] ?? 'Обрабатывается');
   const paymentPackageLabel = (code: string) => ({ pack_50: 'Пакет 50', pack_100: 'Пакет 100', pack_200: 'Пакет 200' }[code] ?? 'Пакет генераций');
 
-  return <section className="admin-page"><div className="page-intro"><div className="eyebrow"><span className="eyebrow-line" /> УПРАВЛЕНИЕ ГАЛАКТИКОЙ</div><h1>Панель <span>редакции.</span></h1><p>Импортируйте коллекции, модерируйте дубликаты и следите за платежами.</p></div><div className="admin-notice"><Shield size={18} /><div><b>Доступ только для роли «администратор»</b><span>Действия защищены серверной проверкой. Назначьте роль в таблице users после входа через Яндекс ID.</span></div><a href="/auth/yandex/login" className="button button-secondary">Войти через Яндекс <ArrowUpRight size={14} /></a></div><div className="admin-grid"><section className="panel import-panel"><div className="step-kicker"><span>01</span> МАССОВЫЙ ИМПОРТ</div><h2>Загрузить CSV</h2><p>UTF-8, разделитель «;». Колонки: <code>id;text;triggers;cluster</code>.</p><input ref={inputRef} type="file" accept=".csv,text/csv" hidden onChange={(event) => setSelectedFile(event.target.files?.[0] ?? null)} /><button className="csv-dropzone" onClick={() => inputRef.current?.click()}><Upload size={23} /><b>{selectedFile?.name ?? 'Выберите CSV-файл'}</b><small>{selectedFile ? `${(selectedFile.size / 1024).toFixed(1)} КБ · готов к загрузке` : 'Максимальный размер — 10 МБ · до 50 000 строк'}</small></button><div className="import-meta"><span><Zap size={13} />До 15 шуток в секунду</span><span><Sparkles size={13} />Теги и эмбеддинги автоматически</span></div><button className="button button-primary import-button" disabled={uploadBusy || !selectedFile} onClick={() => void upload()}>{uploadBusy ? <LoaderCircle size={15} className="spin" /> : <Upload size={15} />}{uploadBusy ? 'Запускаем…' : 'Начать импорт'}<ArrowRight size={14} /></button>{job && <div className="import-result"><div className="progress-track"><span style={{ width: `${job.progress}%` }} /></div><b>{job.name}</b><br />{job.message}</div>}</section><section className="panel admin-queue"><div className="step-kicker"><span>02</span> СЛУЖЕБНАЯ ИНФОРМАЦИЯ</div><h2>Очередь и правила</h2><div className="admin-quick-stats"><div><b>{clusters.length}</b><span>кластеров по умолчанию</span></div><div><b>{moderationJokes.filter((item) => item.isDuplicate).length}</b><span>помечено как дубли</span></div></div><div className="queue-empty"><span><Clock3 size={17} /></span><b>Импорт работает в фоне</b><small>Статус задачи обновляется автоматически. Ошибки строк отображаются в карточке задания.</small></div></section></div>
-    <section className="panel admin-moderation"><div className="admin-section-heading"><div><div className="step-kicker"><span>03</span> МОДЕРАЦИЯ</div><h2>Последние шутки</h2></div><span>{moderationJokes.length} шуток загружено · страница {jokePage}</span></div>{moderationMessage && <p className="admin-payment-message"><LockKeyhole size={14} />{moderationMessage}</p>}<div className="admin-joke-list" ref={moderationListRef}>{moderationJokes.map((joke) => <div className={`admin-joke-row ${joke.isDuplicate ? 'admin-joke-duplicate' : ''}`} key={joke.id}><span className="cluster-dot" style={{ background: joke.cluster.color }} /><div className="admin-joke-copy"><b>{joke.text.replace(/\n/g, ' ')}</b><small>№ {joke.id} · {joke.cluster.name}{joke.isDuplicate ? ' · возможный дубль' : ''}{joke.isAdult && <span className="adult-badge" aria-label="Для взрослых, 18+">18+</span>}</small></div><button className="admin-row-action" onClick={() => void editJoke(joke)}>Изменить</button><button className="admin-row-action" title={joke.isDuplicate ? 'Снять отметку дубля и вернуть шутку в публичную коллекцию' : 'Пометить возможным дублем и скрыть из публичной коллекции'} aria-label={joke.isDuplicate ? 'Снять отметку дубля и вернуть в коллекцию' : 'Пометить возможным дублем'} onClick={() => void toggleDuplicate(joke)}>{joke.isDuplicate ? 'Снять дубль' : 'Пометить дублем'}</button><button className="admin-row-action" onClick={() => void toggleAdult(joke)}>{joke.isAdult ? 'Снять 18+' : '18+'}</button><button className="admin-row-delete" onClick={() => void deleteJoke(joke)} aria-label="Удалить шутку">×</button></div>)}</div>{jokeHasMore && <div className="admin-pagination"><button className="button button-secondary" disabled={loadingJokes} onClick={() => void loadModerationPage(jokePage + 1, true)}>{loadingJokes ? <LoaderCircle size={14} className="spin" /> : <ChevronDown size={14} />}Загрузить ещё шутки</button></div>}{loadingJokes && moderationJokes.length === 0 && <p className="admin-payment-message">Загружаем коллекцию…</p>}</section>
-    <section className="panel admin-payments"><div className="admin-section-heading"><div><div className="step-kicker"><span>04</span> ОПЛАТЫ</div><h2>История платежей</h2></div><CreditCard size={17} /></div>{paymentsMessage ? <p className="admin-payment-message"><LockKeyhole size={14} />{paymentsMessage}</p> : payments.length ? <div className="payment-table">{payments.map((payment) => <div className="payment-row" key={payment.id}><span>{payment.username}</span><span>{paymentPackageLabel(payment.package_code)}</span><span>{payment.credits_amount} генераций</span><b>{payment.amount_rub} ₽</b><small>{paymentStatusLabel(payment.status)}</small></div>)}</div> : <p className="admin-payment-message">Платежей пока нет.</p>}</section>
+  return <section className="admin-page"><div className="page-intro"><div className="eyebrow"><span className="eyebrow-line" /> УПРАВЛЕНИЕ ГАЛАКТИКОЙ</div><h1>Панель <span>редакции.</span></h1><p>Импортируйте коллекции, находите и редактируйте шутки, следите за платежами.</p></div><div className="admin-notice"><Shield size={18} /><div><b>Доступ только для роли «администратор»</b><span>Действия защищены серверной проверкой. Назначьте роль в таблице users после входа через Яндекс ID.</span></div><a href="/auth/yandex/login" className="button button-secondary">Войти через Яндекс <ArrowUpRight size={14} /></a></div><div className="admin-grid"><section className="panel import-panel"><div className="step-kicker"><span>01</span> МАССОВЫЙ ИМПОРТ</div><h2>Загрузить CSV</h2><p>UTF-8, разделитель «;». Колонки: <code>id;text;triggers;cluster</code>.</p><input ref={inputRef} type="file" accept=".csv,text/csv" hidden onChange={(event) => setSelectedFile(event.target.files?.[0] ?? null)} /><button className="csv-dropzone" onClick={() => inputRef.current?.click()}><Upload size={23} /><b>{selectedFile?.name ?? 'Выберите CSV-файл'}</b><small>{selectedFile ? `${(selectedFile.size / 1024).toFixed(1)} КБ · готов к загрузке` : 'Максимальный размер — 10 МБ · до 50 000 строк'}</small></button><div className="import-meta"><span><Zap size={13} />До 15 шуток в секунду</span><span><Sparkles size={13} />Теги и эмбеддинги автоматически</span></div><button className="button button-primary import-button" disabled={uploadBusy || !selectedFile} onClick={() => void upload()}>{uploadBusy ? <LoaderCircle size={15} className="spin" /> : <Upload size={15} />}{uploadBusy ? 'Запускаем…' : 'Начать импорт'}<ArrowRight size={14} /></button>{job && <div className="import-result"><div className="progress-track"><span style={{ width: `${job.progress}%` }} /></div><b>{job.name}</b><br />{job.message}</div>}</section><section className="panel admin-queue"><div className="step-kicker"><span>02</span> СЛУЖЕБНАЯ ИНФОРМАЦИЯ</div><h2>Очередь и правила</h2><div className="admin-quick-stats"><div><b>{clusters.length}</b><span>кластеров по умолчанию</span></div><div><b>{moderationJokes.length}</b><span>шуток на странице</span></div></div><div className="queue-empty"><span><Clock3 size={17} /></span><b>Импорт работает в фоне</b><small>Статус задачи обновляется автоматически. Ошибки строк отображаются в карточке задания.</small></div></section></div>
+    <section className="panel admin-moderation"><div className="admin-section-heading"><div><div className="step-kicker"><span>03</span> МОДЕРАЦИЯ</div><h2>Последние шутки</h2></div><span>{moderationJokes.length} шуток загружено · страница {jokePage}</span></div><form className="admin-search-form" onSubmit={searchModeration}><Search size={15} aria-hidden="true" /><input type="search" aria-label="Поиск шуток по словам" placeholder="Поиск шуток по словам…" value={moderationSearch} onChange={(event) => setModerationSearch(event.target.value)} /><button className="button button-secondary" type="submit" disabled={loadingJokes}>{loadingJokes ? <LoaderCircle size={13} className="spin" /> : <Search size={13} />}Найти</button>{appliedModerationSearch && <button className="admin-search-clear" type="button" onClick={clearModerationSearch}>Сбросить</button>}</form>{moderationMessage && <p className="admin-payment-message"><LockKeyhole size={14} />{moderationMessage}</p>}<div className="admin-joke-list" ref={moderationListRef}>{moderationJokes.map((joke) => <div className="admin-joke-row" key={joke.id}><span className="cluster-dot" style={{ background: joke.cluster.color }} /><div className="admin-joke-copy"><b>{joke.text.replace(/\n/g, ' ')}</b><small>№ {joke.id} · {joke.cluster.name}{joke.isAdult && <span className="adult-badge" aria-label="Для взрослых, 18+">18+</span>}</small></div><button className="admin-row-action" onClick={() => editJoke(joke)}>Изменить</button><button className="admin-row-action" onClick={() => void toggleAdult(joke)}>{joke.isAdult ? 'Снять 18+' : '18+'}</button><button className="admin-row-delete" onClick={() => void deleteJoke(joke)} aria-label="Удалить шутку">×</button></div>)}{moderationJokes.length === 0 && !loadingJokes && <p className="admin-payment-message">{appliedModerationSearch ? 'По этим словам ничего не найдено.' : 'Шуток пока нет.'}</p>}</div>{jokeHasMore && <div className="admin-pagination"><button className="button button-secondary" disabled={loadingJokes} onClick={() => void loadModerationPage(jokePage + 1, true, appliedModerationSearch)}>{loadingJokes ? <LoaderCircle size={14} className="spin" /> : <ChevronDown size={14} />}Загрузить ещё шутки</button></div>}{loadingJokes && moderationJokes.length === 0 && <p className="admin-payment-message">Загружаем коллекцию…</p>}</section>
+    <section className="panel admin-payments"><div className="admin-section-heading"><div><div className="step-kicker"><span>04</span> ОПЛАТЫ</div><h2>История платежей</h2></div><CreditCard size={17} /></div>{paymentsMessage ? <p className="admin-payment-message"><LockKeyhole size={14} />{paymentsMessage}</p> : payments.length ? <div className="payment-table">{payments.map((payment) => <div className="payment-row" key={payment.id}><span>{payment.username}</span><span>{paymentPackageLabel(payment.package_code)}</span><span>{payment.credits_amount} генераций</span><b>{payment.amount_rub} ₽</b><small>{paymentStatusLabel(payment.status)}</small></div>)}</div> : <p className="admin-payment-message">Платежей пока нет.</p>}</section>{editingAdminJoke && <AddJokeModal initialJoke={editingAdminJoke} adminMode onlineMode={onlineMode} authRequired={false} onClose={() => setEditingAdminJoke(null)} onToast={showToast} onSave={(updated) => {
+      setModerationJokes((current) => current.map((item) => item.id === updated.id ? updated : item));
+      setJokes((current) => current.map((item) => item.id === updated.id ? updated : item));
+      setEditingAdminJoke(null);
+      void onRefreshTriggers();
+      showToast('Изменения сохранены.');
+    }} />}
   </section>;
 }
 
@@ -1279,14 +1295,37 @@ function OnboardingModal({ step, setStep, onClose }: { step: number; setStep: Re
   </ModalFrame>;
 }
 
-function AddJokeModal({ onClose, onSave, onToast, onlineMode, authRequired, initialJoke }: { onClose: () => void; onSave: (joke: Joke) => void; onToast: (message: string) => void; onlineMode: boolean; authRequired: boolean; initialJoke?: Joke }) {
+function AddJokeModal({ onClose, onSave, onToast, onlineMode, authRequired, initialJoke, adminMode = false }: { onClose: () => void; onSave: (joke: Joke) => void; onToast: (message: string) => void; onlineMode: boolean; authRequired: boolean; initialJoke?: Joke; adminMode?: boolean }) {
   const [text, setText] = useState(initialJoke?.text ?? '');
   const [clusterSlug, setClusterSlug] = useState(initialJoke?.cluster.slug ?? clusters[0].slug);
   const [triggers, setTriggers] = useState<string[]>(initialJoke?.triggers ?? []);
   const [isAdult, setIsAdult] = useState(initialJoke?.isAdult ?? false);
   const [analyzing, setAnalyzing] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [searchingSimilar, setSearchingSimilar] = useState(false);
+  const [similarJokes, setSimilarJokes] = useState<Joke[]>([]);
+  const [similarSearchMessage, setSimilarSearchMessage] = useState('');
   const currentCluster = clusters.find((cluster) => cluster.slug === clusterSlug) ?? clusters[0];
+  const searchSimilar = async () => {
+    const query = text.trim();
+    if (query.length < 8) { onToast('Сначала напишите шутку, чтобы искать похожие.'); return; }
+    if (!onlineMode) { onToast('Поиск похожих шуток доступен после подключения сервера.'); return; }
+    setSearchingSimilar(true);
+    setSimilarJokes([]);
+    setSimilarSearchMessage('Ищем похожие шутки…');
+    try {
+      const response = await searchJokes(query, 'semantic');
+      const candidates = response.results ?? [...response.keyword_results, ...response.semantic_results];
+      const unique = new Map(candidates.map((joke) => [joke.id, joke]));
+      const results = [...unique.values()].filter((joke) => joke.id !== initialJoke?.id).slice(0, 6);
+      setSimilarJokes(results);
+      setSimilarSearchMessage(results.length
+        ? `Найдено похожих шуток: ${results.length}. Они не мешают публикации; блокируется только полностью совпадающий текст.`
+        : 'Похожих шуток не найдено. Публикация всё равно проверяется только на точное совпадение текста.');
+    } catch (error) {
+      setSimilarSearchMessage(error instanceof Error ? error.message : 'Не удалось найти похожие шутки.');
+    } finally { setSearchingSimilar(false); }
+  };
   const analyze = async () => {
     if (text.trim().length < 8) { onToast('Добавьте немного контекста, чтобы ИИ понял шутку.'); return; }
     setAnalyzing(true);
@@ -1305,16 +1344,19 @@ function AddJokeModal({ onClose, onSave, onToast, onlineMode, authRequired, init
     if (text.trim().length < 8) { onToast('Сначала напишите шутку.'); return; }
     setSaving(true);
     try {
+      const input = { text: text.trim(), cluster: clusterSlug, triggers, isAdult };
       const joke = initialJoke
-        ? await updateJoke(initialJoke.id, { text: text.trim(), cluster: clusterSlug, triggers, isAdult })
-        : await submitJoke(text.trim(), clusterSlug, triggers, isAdult);
+        ? adminMode
+          ? await updateAdminJoke(initialJoke.id, input)
+          : await updateJoke(initialJoke.id, input)
+        : await submitJoke(input.text, input.cluster, input.triggers, input.isAdult);
       if (!joke?.id || !joke.cluster) throw new Error('Сервер не подтвердил публикацию.');
       onSave(joke);
     } catch (error) {
       onToast(error instanceof Error ? error.message : 'Не удалось опубликовать шутку.');
     } finally { setSaving(false); }
   };
-  return <ModalFrame onClose={onClose} className="add-modal"><div className="modal-header"><span className="modal-orbit-icon"><Plus size={17} /></span><div><span className="section-kicker">{initialJoke ? 'АВТОРСКАЯ ПУБЛИКАЦИЯ' : 'ПОПОЛНИТЬ ГАЛАКТИКУ'}</span><h2>{initialJoke ? 'Редактировать шутку' : 'Поделитесь смешным'}</h2></div><button className="modal-close-inline" onClick={onClose} aria-label="Закрыть"><X size={17} /></button></div><p className="modal-intro">{initialJoke ? 'Обновите текст, тему и настройки публикации.' : 'Одна хорошая шутка — уже своя маленькая звезда.'}</p><label className="field-label" htmlFor="joke-text">Текст шутки</label><textarea id="joke-text" className="modal-textarea" value={text} onChange={(event) => setText(event.target.value)} placeholder="Запишите шутку целиком — с паузами, если они важны…" maxLength={1400} /><div className="textarea-foot"><button className="ai-analyze-link" onClick={() => void analyze()} disabled={analyzing}>{analyzing ? <LoaderCircle size={14} className="spin" /> : <Wand2 size={14} />}{analyzing ? 'Анализируем…' : 'Подобрать теги и кластер'}</button><span>{text.length} / 1400</span></div><label className="field-label" htmlFor="cluster-select">Кластер</label><div className="select-wrap"><span className="cluster-dot" style={{ background: currentCluster.color }} /><select id="cluster-select" value={clusterSlug} onChange={(event) => setClusterSlug(event.target.value)}>{clusters.map((cluster) => <option value={cluster.slug} key={cluster.slug}>{cluster.name}</option>)}</select><ChevronDown size={15} /></div><div className="cluster-description">{currentCluster.description}</div><label className="adult-flag-option"><input type="checkbox" checked={isAdult} onChange={(event) => setIsAdult(event.target.checked)} /><span><b>18+ · для взрослых</b><small>Скрывать от пользователей с подтверждённым возрастом младше 18 лет</small></span></label>{triggers.length > 0 && <div className="draft-trigger-wrap"><span className="field-label">ИИ предложил теги</span><div className="draft-triggers">{triggers.map((trigger) => <span key={trigger}>#{trigger}<button onClick={() => setTriggers((current) => current.filter((tag) => tag !== trigger))} aria-label={`Удалить тег ${trigger}`}><X size={11} /></button></span>)}</div></div>}{!onlineMode && <p className="auth-required-note"><LockKeyhole size={13} />Публикация появится после подключения сервера.</p>}{onlineMode && authRequired && <p className="auth-required-note"><LockKeyhole size={13} />Для публикации нужна авторизация. <a href="/auth/yandex/login">Войти через Яндекс ID</a></p>}<div className="modal-footer"><span><LockKeyhole size={13} />Публикуя, вы соглашаетесь с правилами сообщества</span><button className="button button-primary" onClick={() => void save()} disabled={saving || authRequired || text.trim().length < 8}>{saving ? <LoaderCircle size={15} className="spin" /> : <Sparkles size={15} />}{saving ? (initialJoke ? 'Сохраняем…' : 'Публикуем…') : (initialJoke ? 'Сохранить' : 'Опубликовать')}<ArrowRight size={14} /></button></div></ModalFrame>;
+  return <ModalFrame onClose={onClose} className="add-modal"><div className="modal-header"><span className="modal-orbit-icon"><Plus size={17} /></span><div><span className="section-kicker">{initialJoke ? 'АВТОРСКАЯ ПУБЛИКАЦИЯ' : 'ПОПОЛНИТЬ ГАЛАКТИКУ'}</span><h2>{initialJoke ? 'Редактировать шутку' : 'Поделитесь смешным'}</h2></div><button className="modal-close-inline" onClick={onClose} aria-label="Закрыть"><X size={17} /></button></div><p className="modal-intro">{initialJoke ? 'Обновите текст, тему и настройки публикации.' : 'Одна хорошая шутка — уже своя маленькая звезда.'}</p><label className="field-label" htmlFor="joke-text">Текст шутки</label><textarea id="joke-text" className="modal-textarea" value={text} onChange={(event) => { setText(event.target.value); setSimilarJokes([]); setSimilarSearchMessage(''); }} placeholder="Запишите шутку целиком — с паузами, если они важны…" maxLength={1400} /><div className="textarea-foot"><div className="textarea-actions"><button className="ai-analyze-link" onClick={() => void analyze()} disabled={analyzing}>{analyzing ? <LoaderCircle size={14} className="spin" /> : <Wand2 size={14} />}{analyzing ? 'Анализируем…' : 'Подобрать теги и кластер'}</button><button className="ai-analyze-link similar-search-button" onClick={() => void searchSimilar()} disabled={searchingSimilar || !onlineMode || text.trim().length < 8}>{searchingSimilar ? <LoaderCircle size={14} className="spin" /> : <Search size={14} />}{searchingSimilar ? 'Ищем похожие…' : 'Поиск похожих шуток'}</button></div><span>{text.length} / 1400</span></div>{similarSearchMessage && <div className="similar-search-results" role="status"><p>{similarSearchMessage}</p>{similarJokes.length > 0 && <ul>{similarJokes.map((joke) => <li key={joke.id}><small>№ {joke.id} · {joke.cluster.name}</small><span>{joke.text}</span></li>)}</ul>}</div>}<label className="field-label" htmlFor="cluster-select">Кластер</label><div className="select-wrap"><span className="cluster-dot" style={{ background: currentCluster.color }} /><select id="cluster-select" value={clusterSlug} onChange={(event) => setClusterSlug(event.target.value)}>{clusters.map((cluster) => <option value={cluster.slug} key={cluster.slug}>{cluster.name}</option>)}</select><ChevronDown size={15} /></div><div className="cluster-description">{currentCluster.description}</div><label className="adult-flag-option"><input type="checkbox" checked={isAdult} onChange={(event) => setIsAdult(event.target.checked)} /><span><b>18+ · для взрослых</b><small>Скрывать от пользователей с подтверждённым возрастом младше 18 лет</small></span></label>{triggers.length > 0 && <div className="draft-trigger-wrap"><span className="field-label">ИИ предложил теги</span><div className="draft-triggers">{triggers.map((trigger) => <span key={trigger}>#{trigger}<button onClick={() => setTriggers((current) => current.filter((tag) => tag !== trigger))} aria-label={`Удалить тег ${trigger}`}><X size={11} /></button></span>)}</div></div>}{!onlineMode && <p className="auth-required-note"><LockKeyhole size={13} />Публикация появится после подключения сервера.</p>}{onlineMode && authRequired && <p className="auth-required-note"><LockKeyhole size={13} />Для публикации нужна авторизация. <a href="/auth/yandex/login">Войти через Яндекс ID</a></p>}<div className="modal-footer"><span><LockKeyhole size={13} />Публикуя, вы соглашаетесь с правилами сообщества</span><button className="button button-primary" onClick={() => void save()} disabled={saving || authRequired || text.trim().length < 8}>{saving ? <LoaderCircle size={15} className="spin" /> : <Sparkles size={15} />}{saving ? (initialJoke ? 'Сохраняем…' : 'Публикуем…') : (initialJoke ? 'Сохранить' : 'Опубликовать')}<ArrowRight size={14} /></button></div></ModalFrame>;
 }
 
 function CreditsModal({ onClose, credits, backendAvailable, authenticated, email, onToast }: { onClose: () => void; credits: number; backendAvailable: boolean; authenticated: boolean; email: string; onToast: (message: string) => void }) {

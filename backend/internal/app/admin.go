@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -27,37 +28,94 @@ func (s *Server) handleAdminRecompute3D(w http.ResponseWriter, r *http.Request) 
 func (s *Server) handleAdminJokes(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
 	if _, ok := s.requireAdmin(w, r); !ok { return }
-	page, _ := strconv.Atoi(r.URL.Query().Get("page")); if page < 1 { page = 1 }
-	limit, _ := strconv.Atoi(r.URL.Query().Get("limit")); if limit < 1 || limit > 100 { limit = 30 }
+	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	if page < 1 { page = 1 }
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	if limit < 1 || limit > 100 { limit = 30 }
+	searchTerms := adminJokeSearchTerms(r.URL.Query().Get("q"))
+
 	if s.db != nil {
-		items, err := s.queryJokes(r.Context(), jokeSelect+` ORDER BY j.created_at DESC, j.id DESC LIMIT $1 OFFSET $2`, limit+1, (page-1)*limit)
-		if err == nil { more := len(items)>limit; if more { items=items[:limit] }; writeJSON(w,http.StatusOK,map[string]any{"jokes":items,"has_more":more,"page":page}); return }
-		writeJSON(w,http.StatusInternalServerError,map[string]string{"error":"Не удалось загрузить очередь шуток."}); return
+		args := make([]any, 0, len(searchTerms)+2)
+		conditions := make([]string, 0, len(searchTerms))
+		for _, term := range searchTerms {
+			args = append(args, term)
+			conditions = append(conditions, fmt.Sprintf("position($%d in lower(j.text)) > 0", len(args)))
+		}
+		query := jokeSelect
+		if len(conditions) > 0 { query += " WHERE " + strings.Join(conditions, " AND ") }
+		args = append(args, limit+1, (page-1)*limit)
+		query += fmt.Sprintf(" ORDER BY j.created_at DESC, j.id DESC LIMIT $%d OFFSET $%d", len(args)-1, len(args))
+		items, err := s.queryJokes(r.Context(), query, args...)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Не удалось загрузить очередь шуток."})
+			return
+		}
+		more := len(items) > limit
+		if more { items = items[:limit] }
+		writeJSON(w, http.StatusOK, map[string]any{"jokes": items, "has_more": more, "page": page})
+		return
 	}
-	s.mu.RLock(); items := make([]Joke,0,len(s.jokes)); for _, joke := range s.jokes { items=append(items,joke) }; s.mu.RUnlock()
-	sortJokes(items,"newest")
-	start := (page-1)*limit; if start>=len(items) { writeJSON(w,http.StatusOK,map[string]any{"jokes":[]Joke{},"has_more":false,"page":page}); return }
-	end:=start+limit+1; if end>len(items) { end=len(items) }
-	batch:=items[start:end]; more:=len(batch)>limit; if more { batch=batch[:limit] }
-	writeJSON(w,http.StatusOK,map[string]any{"jokes":batch,"has_more":more,"page":page})
+
+	s.mu.RLock()
+	items := make([]Joke, 0, len(s.jokes))
+	for _, joke := range s.jokes {
+		if matchesAdminJokeSearch(joke.Text, searchTerms) { items = append(items, joke) }
+	}
+	s.mu.RUnlock()
+	sortJokes(items, "newest")
+	start := (page - 1) * limit
+	if start >= len(items) {
+		writeJSON(w, http.StatusOK, map[string]any{"jokes": []Joke{}, "has_more": false, "page": page})
+		return
+	}
+	end := start + limit + 1
+	if end > len(items) { end = len(items) }
+	batch := items[start:end]
+	more := len(batch) > limit
+	if more { batch = batch[:limit] }
+	writeJSON(w, http.StatusOK, map[string]any{"jokes": batch, "has_more": more, "page": page})
+}
+
+func adminJokeSearchTerms(query string) []string {
+	fields := words(strings.TrimSpace(query))
+	if len(fields) > 8 { fields = fields[:8] }
+	return fields
+}
+
+func matchesAdminJokeSearch(text string, terms []string) bool {
+	text = strings.ToLower(text)
+	for _, term := range terms {
+		if !strings.Contains(text, term) { return false }
+	}
+	return true
 }
 
 func (s *Server) handleAdminUpdateJoke(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
 	if _, ok := s.requireAdmin(w,r); !ok { return }
 	id:=pathID(r); if id==0 { writeJSON(w,http.StatusBadRequest,map[string]string{"error":"Неверный номер шутки."}); return }
-	var input struct { Text string `json:"text"`; Cluster string `json:"cluster"`; Triggers []string `json:"triggers"`; IsDuplicate *bool `json:"is_duplicate"`; IsAdult *bool `json:"is_adult"` }
+	var input struct { Text string `json:"text"`; Cluster string `json:"cluster"`; Triggers []string `json:"triggers"`; IsAdult *bool `json:"is_adult"` }
 	if !decodeJSON(w,r,&input) { return }
 	joke, exists := s.getJoke(r.Context(),id); if !exists { writeJSON(w,http.StatusNotFound,map[string]string{"error":"Шутка не найдена."}); return }
-	if strings.TrimSpace(input.Text)!="" { joke.Text=strings.TrimSpace(input.Text) }
+	if text := strings.TrimSpace(input.Text); text != "" {
+		if text != joke.Text {
+			if exists, err := s.exactJokeTextExists(r.Context(), text, id); err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Не удалось проверить точное совпадение текста."})
+				return
+			} else if exists {
+				writeJSON(w, http.StatusConflict, map[string]string{"error": "Шутка с точно таким текстом уже есть. Похожие, но отличающиеся тексты можно сохранять."})
+				return
+			}
+		}
+		joke.Text = text
+	}
 	if input.Cluster!="" { if cluster,ok:=s.clusters[input.Cluster]; ok { joke.Cluster=cluster } else { writeJSON(w,http.StatusBadRequest,map[string]string{"error":"Неизвестный кластер."}); return } }
 	if input.Triggers!=nil { joke.Triggers=sanitizeTriggers(input.Triggers) }
 	if len(joke.Triggers)==0 { analysis:=s.analyze(r.Context(),joke.Text); joke.Triggers=analysis.Triggers }
-	if input.IsDuplicate!=nil { joke.IsDuplicate=*input.IsDuplicate }
 	if input.IsAdult!=nil { joke.IsAdult=*input.IsAdult }
 	s.refreshJokeEmbedding(r.Context(), &joke)
 	if s.db!=nil {
-		_,err:=s.db.ExecContext(r.Context(),`UPDATE jokes SET text=$1,triggers=$2,cluster=$3,pos_x=$4,pos_y=$5,pos_z=$6,embedding=$7,embedding_version=$8,is_duplicate=$9,is_adult=$10 WHERE id=$11`,joke.Text,joke.Triggers,joke.Cluster.Slug,joke.PosX,joke.PosY,joke.PosZ,joke.Embedding,joke.EmbeddingVersion,joke.IsDuplicate,joke.IsAdult,id)
+		_,err:=s.db.ExecContext(r.Context(),`UPDATE jokes SET text=$1,triggers=$2,cluster=$3,pos_x=$4,pos_y=$5,pos_z=$6,embedding=$7,embedding_version=$8,is_adult=$9 WHERE id=$10`,joke.Text,joke.Triggers,joke.Cluster.Slug,joke.PosX,joke.PosY,joke.PosZ,joke.Embedding,joke.EmbeddingVersion,joke.IsAdult,id)
 		if err!=nil { writeJSON(w,http.StatusInternalServerError,map[string]string{"error":"Не удалось сохранить изменения."}); return }
 	}
 	joke.ID=strconv.FormatInt(id,10)

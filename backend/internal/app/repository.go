@@ -29,7 +29,7 @@ func normalizeJokePageLimit(limit, defaultLimit, maxLimit int) int {
 const jokeSelect = `
 SELECT j.id, j.text, to_json(j.triggers), j.cluster, c.id, c.name, c.color, c.description,
        j.user_id, u.username, u.avatar_url, u.bio, j.likes_count, j.favorites_count,
-       j.created_at, j.pos_x, j.pos_y, j.pos_z, j.embedding, j.embedding_version, j.is_duplicate, j.is_adult
+       j.created_at, j.pos_x, j.pos_y, j.pos_z, j.embedding, j.embedding_version, j.is_adult
 FROM jokes j
 JOIN clusters c ON c.slug = j.cluster
 JOIN users u ON u.id = j.user_id
@@ -45,7 +45,7 @@ func scanJoke(row rowScanner) (Joke, error) {
 	var embedding []byte
 	err := row.Scan(&id, &joke.Text, &triggersJSON, &clusterSlug, &clusterID, &joke.Cluster.Name, &joke.Cluster.Color, &joke.Cluster.Description,
 		&authorID, &username, &avatarURL, &bio, &joke.LikesCount, &joke.FavoritesCount,
-		&created, &joke.PosX, &joke.PosY, &joke.PosZ, &embedding, &joke.EmbeddingVersion, &joke.IsDuplicate, &joke.IsAdult)
+		&created, &joke.PosX, &joke.PosY, &joke.PosZ, &embedding, &joke.EmbeddingVersion, &joke.IsAdult)
 	if err != nil { return Joke{}, err }
 	if err := json.Unmarshal([]byte(triggersJSON), &joke.Triggers); err != nil { return Joke{}, fmt.Errorf("decode joke triggers: %w", err) }
 	joke.ID = strconv.FormatInt(id, 10)
@@ -83,16 +83,32 @@ func (s *Server) queryJokes(ctx context.Context, query string, args ...any) ([]J
 	return result, rows.Err()
 }
 
-func (s *Server) listJokes(ctx context.Context, page, limit int, cluster, trigger, author string, sort string, favoritesOnly bool, userID int64, includeDuplicates bool, maxLimit int) ([]Joke, bool) {
-	return s.listJokesWithAdult(ctx, page, limit, cluster, trigger, author, sort, favoritesOnly, userID, includeDuplicates, maxLimit, false)
+func (s *Server) exactJokeTextExists(ctx context.Context, text string, excludeID int64) (bool, error) {
+	if s.db != nil {
+		var exists bool
+		err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM jokes WHERE text = $1 AND id <> $2)`, text, excludeID).Scan(&exists)
+		return exists, err
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for id, joke := range s.jokes {
+		if id != excludeID && joke.Text == text {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
-func (s *Server) listJokesWithAdult(ctx context.Context, page, limit int, cluster, trigger, author string, sort string, favoritesOnly bool, userID int64, includeDuplicates bool, maxLimit int, allowAdult bool) ([]Joke, bool) {
+func (s *Server) listJokes(ctx context.Context, page, limit int, cluster, trigger, author string, sort string, favoritesOnly bool, userID int64, maxLimit int) ([]Joke, bool) {
+	return s.listJokesWithAdult(ctx, page, limit, cluster, trigger, author, sort, favoritesOnly, userID, maxLimit, false)
+}
+
+func (s *Server) listJokesWithAdult(ctx context.Context, page, limit int, cluster, trigger, author string, sort string, favoritesOnly bool, userID int64, maxLimit int, allowAdult bool) ([]Joke, bool) {
 	if page < 1 { page = 1 }
 	limit = normalizeJokePageLimit(limit, defaultJokePageLimit, maxLimit)
 	if s.db != nil {
-		where := make([]string, 0, 6)
-		if !includeDuplicates { where = append(where, "j.is_duplicate = FALSE") }
+		where := make([]string, 0, 5)
 		if !allowAdult { where = append(where, "j.is_adult = FALSE") }
 		args := make([]any, 0, 7)
 		if cluster != "" { args = append(args, cluster); where = append(where, fmt.Sprintf("j.cluster = $%d", len(args))) }
@@ -122,7 +138,7 @@ func (s *Server) listJokesWithAdult(ctx context.Context, page, limit int, cluste
 			return items, hasMore
 		}
 	}
-	items := s.memoryListWithAdult(cluster, trigger, author, sort, favoritesOnly, userID, includeDuplicates, allowAdult)
+	items := s.memoryListWithAdult(cluster, trigger, author, sort, favoritesOnly, userID, allowAdult)
 	start := (page - 1) * limit
 	if start >= len(items) { return []Joke{}, false }
 	end := start + limit
@@ -131,15 +147,14 @@ func (s *Server) listJokesWithAdult(ctx context.Context, page, limit int, cluste
 	return items[start:end], hasMore
 }
 
-func (s *Server) memoryList(cluster, trigger, author, sort string, favoritesOnly bool, userID int64, includeDuplicates bool) []Joke {
-	return s.memoryListWithAdult(cluster, trigger, author, sort, favoritesOnly, userID, includeDuplicates, false)
+func (s *Server) memoryList(cluster, trigger, author, sort string, favoritesOnly bool, userID int64) []Joke {
+	return s.memoryListWithAdult(cluster, trigger, author, sort, favoritesOnly, userID, false)
 }
 
-func (s *Server) memoryListWithAdult(cluster, trigger, author, sort string, favoritesOnly bool, userID int64, includeDuplicates, allowAdult bool) []Joke {
+func (s *Server) memoryListWithAdult(cluster, trigger, author, sort string, favoritesOnly bool, userID int64, allowAdult bool) []Joke {
 	s.mu.RLock()
 	items := make([]Joke, 0, len(s.jokes))
 	for id, joke := range s.jokes {
-		if joke.IsDuplicate && !includeDuplicates { continue }
 		if joke.IsAdult && !allowAdult { continue }
 		if cluster != "" && joke.Cluster.Slug != cluster { continue }
 		if trigger != "" && !containsFold(joke.Triggers, trigger) { continue }

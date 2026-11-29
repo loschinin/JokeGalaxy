@@ -28,7 +28,7 @@ func requestJokePage(t *testing.T, server *Server, path string) jokeListResponse
 	return payload
 }
 
-func TestMapJokeListIncludesDuplicatesAndPaginatesThem(t *testing.T) {
+func TestPublicAndMapJokeListsIncludeAllJokes(t *testing.T) {
 	server, err := New(Config{})
 	if err != nil {
 		t.Fatalf("New() error = %v", err)
@@ -36,11 +36,18 @@ func TestMapJokeListIncludesDuplicatesAndPaginatesThem(t *testing.T) {
 	defer server.Close()
 
 	server.cacheJoke(Joke{ID: "1", Text: "Обычная шутка"})
-	server.cacheJoke(Joke{ID: "2", Text: "Шутка, помеченная дублем", IsDuplicate: true})
+	server.cacheJoke(Joke{ID: "2", Text: "Ещё одна шутка в коллекции"})
 
 	publicPage := requestJokePage(t, server, "/api/jokes?page=1&limit=50")
-	if len(publicPage.Jokes) != 1 || publicPage.Jokes[0].IsDuplicate {
-		t.Fatalf("public joke list = %#v, want only the non-duplicate joke", publicPage.Jokes)
+	if len(publicPage.Jokes) != 2 {
+		t.Fatalf("public joke list = %#v, want both jokes", publicPage.Jokes)
+	}
+	foundSecondJoke := false
+	for _, joke := range publicPage.Jokes {
+		if joke.ID == "2" { foundSecondJoke = true }
+	}
+	if !foundSecondJoke {
+		t.Fatal("public feed omitted a joke")
 	}
 
 	firstMapPage := requestJokePage(t, server, "/api/map/jokes?page=1&limit=1")
@@ -52,14 +59,12 @@ func TestMapJokeListIncludesDuplicatesAndPaginatesThem(t *testing.T) {
 		t.Fatalf("second map page = %#v, want one joke and has_more=false", secondMapPage)
 	}
 
-	foundDuplicate := false
+	foundSecondJoke = false
 	for _, joke := range append(firstMapPage.Jokes, secondMapPage.Jokes...) {
-		if joke.ID == "2" && joke.IsDuplicate {
-			foundDuplicate = true
-		}
+		if joke.ID == "2" { foundSecondJoke = true }
 	}
-	if !foundDuplicate {
-		t.Fatal("paginated map results did not include the joke marked as a duplicate")
+	if !foundSecondJoke {
+		t.Fatal("paginated map results did not include the second joke")
 	}
 }
 
