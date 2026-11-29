@@ -222,10 +222,10 @@ func (s *Server) handleCreateJoke(w http.ResponseWriter, r *http.Request) {
 	document := embeddingText(input.Text, input.Triggers, cluster)
 	vector, err := s.ai.Embed(r.Context(), document, false)
 	embedding := semanticEmbeddingBytes(vector, err)
-	if embedding == nil { vector = hashEmbedding(document) }
+	if embedding == nil { vector = nil }
 	position := [3]float64{}
 	if embedding != nil { position = s.placeCoordinates(vector) }
-	duplicate := s.isNearDuplicate(vector)
+	duplicate := s.isNearDuplicate(input.Text, vector)
 	joke := Joke{Text: input.Text, Triggers: input.Triggers, Cluster: cluster, Author: Author{ID: strconv.FormatInt(user.ID, 10), Username: user.Username, AvatarURL: user.AvatarURL, Bio: user.Bio}, CreatedAt: time.Now(), PosX: position[0], PosY: position[1], PosZ: position[2], LikesCount: 0, FavoritesCount: 0, IsDuplicate: duplicate, IsAdult: input.IsAdult, Embedding: embedding, EmbeddingVersion: embeddingTextVersion, UserID: user.ID}
 	if s.db != nil {
 		var id int64

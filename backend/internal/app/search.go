@@ -227,9 +227,74 @@ func (s *Server) nearestJokesWithAdult(vector []float32, limit int, excludeID st
 	return out
 }
 
-func (s *Server) isNearDuplicate(vector []float32) bool {
+const (
+	nearDuplicateTextThreshold     = .92
+	semanticDuplicateTextThreshold = .80
+	nearDuplicateCosineThreshold   = .985
+)
+
+func (s *Server) isNearDuplicate(text string, vector []float32) bool {
+	candidateText := normalizeDuplicateText(text)
+	if candidateText == "" {
+		return false
+	}
+	semanticVectorAvailable := isUsableEmbedding(vector)
+
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	for _, cached := range s.vectors { if dot(vector, cached) >= .91 { return true } }
+	for id, joke := range s.jokes {
+		existingText := normalizeDuplicateText(joke.Text)
+		if existingText == "" {
+			continue
+		}
+		if candidateText == existingText {
+			return true
+		}
+
+		textSimilarity := trigramSimilarity(candidateText, existingText)
+		if textSimilarity >= nearDuplicateTextThreshold {
+			return true
+		}
+		// Document vectors also include cluster names and trigger tags. Require
+		// strong overlap in the joke text before using their cosine similarity,
+		// so shared metadata alone cannot mark unrelated jokes as duplicates.
+		if !semanticVectorAvailable || textSimilarity < semanticDuplicateTextThreshold {
+			continue
+		}
+		if cosineSimilarity(vector, s.vectors[id]) >= nearDuplicateCosineThreshold {
+			return true
+		}
+	}
 	return false
+}
+
+func normalizeDuplicateText(text string) string {
+	var normalized strings.Builder
+	pendingSpace := false
+	for _, char := range strings.ToLower(text) {
+		if unicode.IsLetter(char) || unicode.IsNumber(char) {
+			if pendingSpace && normalized.Len() > 0 {
+				normalized.WriteByte(' ')
+			}
+			normalized.WriteRune(char)
+			pendingSpace = false
+		} else {
+			pendingSpace = true
+		}
+	}
+	return normalized.String()
+}
+
+func cosineSimilarity(left, right []float32) float64 {
+	if !isUsableEmbedding(left) || !isUsableEmbedding(right) {
+		return 0
+	}
+	var product, leftNorm, rightNorm float64
+	for index := range left {
+		leftValue, rightValue := float64(left[index]), float64(right[index])
+		product += leftValue * rightValue
+		leftNorm += leftValue * leftValue
+		rightNorm += rightValue * rightValue
+	}
+	return product / math.Sqrt(leftNorm*rightNorm)
 }
