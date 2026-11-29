@@ -30,7 +30,7 @@ func (s *Server) handleAdminJokes(w http.ResponseWriter, r *http.Request) {
 	page, _ := strconv.Atoi(r.URL.Query().Get("page")); if page < 1 { page = 1 }
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit")); if limit < 1 || limit > 100 { limit = 30 }
 	if s.db != nil {
-		items, err := s.queryJokes(r.Context(), jokeSelect+` ORDER BY j.created_at DESC LIMIT $1 OFFSET $2`, limit+1, (page-1)*limit)
+		items, err := s.queryJokes(r.Context(), jokeSelect+` ORDER BY j.created_at DESC, j.id DESC LIMIT $1 OFFSET $2`, limit+1, (page-1)*limit)
 		if err == nil { more := len(items)>limit; if more { items=items[:limit] }; writeJSON(w,http.StatusOK,map[string]any{"jokes":items,"has_more":more,"page":page}); return }
 		writeJSON(w,http.StatusInternalServerError,map[string]string{"error":"Не удалось загрузить очередь шуток."}); return
 	}
