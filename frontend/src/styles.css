@@ -71,7 +71,9 @@ a { color: inherit; text-decoration: none; }
 .credit-mini > div { display: flex; flex-direction: column; gap: 3px; flex: 1; }
 .credit-mini strong { font-size: 10px; font-weight: 600; color: #ded9c9; }
 .credit-mini small { color: #80839c; font-size: 9px; }
-.credit-mini > button { width: 22px; height: 22px; display: grid; place-items: center; border: 1px solid rgba(243,207,130,.17); background: rgba(243,207,130,.08); border-radius: 6px; color: var(--gold); cursor: pointer; }
+.credit-mini > button { flex: 0 0 22px; width: 22px; height: 22px; display: grid; place-items: center; padding: 0; border: 1px solid rgba(243,207,130,.17); background: rgba(243,207,130,.08); border-radius: 6px; color: var(--gold); line-height: 0; cursor: pointer; transition: background .16s, border-color .16s, color .16s; }
+.credit-mini > button:hover { color: #fff0c2; border-color: rgba(243,207,130,.38); background: rgba(243,207,130,.16); }
+.credit-mini > button svg { display: block; flex: 0 0 auto; }
 .install-cta { margin: 10px 0 13px; width: 100%; display: flex; align-items: center; gap: 9px; padding: 9px 8px; border: 1px solid transparent; border-radius: 9px; background: transparent; text-align: left; cursor: pointer; color: #9698ae; }
 .install-cta:hover { background: rgba(255,255,255,.035); border-color: var(--line); }
 .install-star { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; color: #b8a9ff; background: rgba(169,149,255,.12); }
