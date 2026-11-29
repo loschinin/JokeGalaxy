@@ -38,6 +38,7 @@ type Joke struct {
 	EmbeddingVersion int       `json:"-"`
 	UserID           int64     `json:"-"`
 	IsDuplicate      bool      `json:"isDuplicate,omitempty"`
+	IsAdult          bool      `json:"isAdult,omitempty"`
 }
 
 type User struct {
@@ -50,6 +51,7 @@ type User struct {
 	Role                string    `json:"role"`
 	StandupCredits      int       `json:"standup_credits"`
 	OnboardingCompleted bool      `json:"onboarding_completed"`
+	Age                 int       `json:"age,omitempty"`
 	CreatedAt           time.Time `json:"created_at"`
 }
 
@@ -66,6 +68,7 @@ type JokeInput struct {
 	Text     string   `json:"text"`
 	Cluster  string   `json:"cluster"`
 	Triggers []string `json:"triggers"`
+	IsAdult  bool     `json:"is_adult"`
 }
 
 type Relation struct {

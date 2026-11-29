@@ -25,6 +25,7 @@ func (s *Server) handleAdminRecompute3D(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) handleAdminJokes(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
 	if _, ok := s.requireAdmin(w, r); !ok { return }
 	page, _ := strconv.Atoi(r.URL.Query().Get("page")); if page < 1 { page = 1 }
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit")); if limit < 1 || limit > 100 { limit = 30 }
@@ -42,9 +43,10 @@ func (s *Server) handleAdminJokes(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAdminUpdateJoke(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
 	if _, ok := s.requireAdmin(w,r); !ok { return }
 	id:=pathID(r); if id==0 { writeJSON(w,http.StatusBadRequest,map[string]string{"error":"Неверный номер шутки."}); return }
-	var input struct { Text string `json:"text"`; Cluster string `json:"cluster"`; Triggers []string `json:"triggers"`; IsDuplicate *bool `json:"is_duplicate"` }
+	var input struct { Text string `json:"text"`; Cluster string `json:"cluster"`; Triggers []string `json:"triggers"`; IsDuplicate *bool `json:"is_duplicate"`; IsAdult *bool `json:"is_adult"` }
 	if !decodeJSON(w,r,&input) { return }
 	joke, exists := s.getJoke(r.Context(),id); if !exists { writeJSON(w,http.StatusNotFound,map[string]string{"error":"Шутка не найдена."}); return }
 	if strings.TrimSpace(input.Text)!="" { joke.Text=strings.TrimSpace(input.Text) }
@@ -52,15 +54,10 @@ func (s *Server) handleAdminUpdateJoke(w http.ResponseWriter, r *http.Request) {
 	if input.Triggers!=nil { joke.Triggers=sanitizeTriggers(input.Triggers) }
 	if len(joke.Triggers)==0 { analysis:=s.analyze(r.Context(),joke.Text); joke.Triggers=analysis.Triggers }
 	if input.IsDuplicate!=nil { joke.IsDuplicate=*input.IsDuplicate }
-	document:=embeddingText(joke.Text,joke.Triggers,joke.Cluster)
-	vector,err:=s.ai.Embed(r.Context(),document,false)
-	embedding:=semanticEmbeddingBytes(vector,err)
-	if embedding==nil { vector=hashEmbedding(document) }
-	position:=[3]float64{}
-	if embedding!=nil { position=s.placeCoordinates(vector) }
-	joke.Embedding=embedding; joke.EmbeddingVersion=embeddingTextVersion; joke.PosX,joke.PosY,joke.PosZ=position[0],position[1],position[2]
+	if input.IsAdult!=nil { joke.IsAdult=*input.IsAdult }
+	s.refreshJokeEmbedding(r.Context(), &joke)
 	if s.db!=nil {
-		_,err=s.db.ExecContext(r.Context(),`UPDATE jokes SET text=$1,triggers=$2,cluster=$3,pos_x=$4,pos_y=$5,pos_z=$6,embedding=$7,embedding_version=$8,is_duplicate=$9 WHERE id=$10`,joke.Text,joke.Triggers,joke.Cluster.Slug,joke.PosX,joke.PosY,joke.PosZ,joke.Embedding,joke.EmbeddingVersion,joke.IsDuplicate,id)
+		_,err:=s.db.ExecContext(r.Context(),`UPDATE jokes SET text=$1,triggers=$2,cluster=$3,pos_x=$4,pos_y=$5,pos_z=$6,embedding=$7,embedding_version=$8,is_duplicate=$9,is_adult=$10 WHERE id=$11`,joke.Text,joke.Triggers,joke.Cluster.Slug,joke.PosX,joke.PosY,joke.PosZ,joke.Embedding,joke.EmbeddingVersion,joke.IsDuplicate,joke.IsAdult,id)
 		if err!=nil { writeJSON(w,http.StatusInternalServerError,map[string]string{"error":"Не удалось сохранить изменения."}); return }
 	}
 	joke.ID=strconv.FormatInt(id,10)

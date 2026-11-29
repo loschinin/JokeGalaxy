@@ -6,7 +6,7 @@ import {
   Wand2, X, Zap,
 } from 'lucide-react';
 const Galaxy = lazy(() => import('./Galaxy').then((module) => ({ default: module.Galaxy })));
-import { analyzeJoke, searchJokes, suggestJokes, submitJoke, toggleJokeAction } from './api';
+import { analyzeJoke, searchJokes, suggestJokes, submitJoke, toggleJokeAction, updateJoke } from './api';
 import { clusters, rankLocally, shortClusterName } from './data';
 import type { Author, Joke, JokeSearchResponse, SearchMode, SortMode } from './types';
 
@@ -68,10 +68,10 @@ function Toast({ message, onClose }: { message: string; onClose: () => void }) {
 }
 
 function JokeCard({
-  joke, compact = false, onLike, onFavorite, onTag, onProfile, onOpen, onShare,
+  joke, compact = false, onLike, onFavorite, onTag, onProfile, onOpen, onShare, onEdit,
 }: {
   joke: Joke; compact?: boolean; onLike: (id: string) => void; onFavorite: (id: string) => void;
-  onTag: (tag: string) => void; onProfile: (id: string) => void; onOpen: (id: string) => void; onShare: (id: string) => void;
+  onTag: (tag: string) => void; onProfile: (id: string) => void; onOpen: (id: string) => void; onShare: (id: string) => void; onEdit?: (joke: Joke) => void;
 }) {
   return <article className={`joke-card ${compact ? 'joke-card-compact' : ''}`}>
     <div className="joke-card-top">
@@ -81,9 +81,12 @@ function JokeCard({
         <span className="author-dot">·</span>
         <span className="joke-time"><Clock3 size={11} />{new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short' }).format(new Date(joke.createdAt))}</span>
       </button>
-      <button className="cluster-badge" style={{ '--cluster-color': joke.cluster.color } as React.CSSProperties} onClick={() => onTag(`cluster:${joke.cluster.slug}`)}>
-        <span className="cluster-dot" />{joke.cluster.name}
-      </button>
+      <div className="joke-card-badges">
+        {joke.isAdult && <span className="adult-badge" aria-label="Для взрослых, 18+">18+</span>}
+        <button className="cluster-badge" style={{ '--cluster-color': joke.cluster.color } as React.CSSProperties} onClick={() => onTag(`cluster:${joke.cluster.slug}`)}>
+          <span className="cluster-dot" />{joke.cluster.name}
+        </button>
+      </div>
     </div>
     <button className="joke-text-button" onClick={() => onOpen(joke.id)} aria-label="Открыть шутку">
       <p className="joke-copy">{joke.text}</p>
@@ -101,7 +104,7 @@ function JokeCard({
           <Bookmark size={15} fill={joke.favorited ? 'currentColor' : 'none'} /><span>{joke.favoritesCount}</span>
         </button>
       </div>
-      <div className="card-right-actions"><button className="card-share" onClick={() => onShare(joke.id)} aria-label="Поделиться"><Share2 size={14} /></button><button className="text-link joke-detail-link" onClick={() => onOpen(joke.id)}>Открыть <ArrowUpRight size={14} /></button></div>
+      <div className="card-right-actions"><button className="card-share" onClick={() => onShare(joke.id)} aria-label="Поделиться"><Share2 size={14} /></button>{onEdit && <button className="card-edit" onClick={() => onEdit(joke)}>Изменить</button>}<button className="text-link joke-detail-link" onClick={() => onOpen(joke.id)}>Открыть <ArrowUpRight size={14} /></button></div>
     </div>
   </article>;
 }
@@ -140,6 +143,7 @@ function App() {
   const [onboardingStep, setOnboardingStep] = useState(0);
   const [toastMessage, setToastMessage] = useState('');
   const [showAddModal, setShowAddModal] = useState(false);
+  const [editingJoke, setEditingJoke] = useState<Joke | null>(null);
   const [showCreditsModal, setShowCreditsModal] = useState(false);
   const [showMobileMenu, setShowMobileMenu] = useState(false);
   const [installPrompt, setInstallPrompt] = useState<any>(null);
@@ -234,6 +238,7 @@ function App() {
           email: rawUser.email || '',
           bio: rawUser.bio || '',
           createdAt: rawUser.created_at,
+          age: Number.isFinite(Number(rawUser.age)) ? Number(rawUser.age) : undefined,
         };
         setCurrentUser(account);
         setCredits(Number.isFinite(Number(rawUser.standup_credits)) ? Number(rawUser.standup_credits) : 0);
@@ -443,6 +448,9 @@ function App() {
     showToast('Слушаю… Говорите по-русски.');
   };
 
+  const allowAdultJokes = typeof currentUser?.age === 'number' && currentUser.age >= 18;
+  const visibleJokes = useMemo(() => allJokes.filter((joke) => !joke.isAdult || allowAdultJokes), [allJokes, allowAdultJokes]);
+
   const runSearch = async (query = searchText, mode = searchMode) => {
     const trimmed = query.trim();
     if (!trimmed) { setSubmittedQuery(''); setSearchResponse(null); return; }
@@ -451,13 +459,13 @@ function App() {
     try {
       let result: JokeSearchResponse;
       try {
-        result = await searchJokes(trimmed, mode, allJokes);
+        result = await searchJokes(trimmed, mode, visibleJokes);
         if (!result.keyword_results?.length && !result.semantic_results?.length) {
-          const local = rankLocally(trimmed, allJokes, mode);
+          const local = rankLocally(trimmed, visibleJokes, mode);
           result = { keyword_results: local.keyword, semantic_results: local.semantic, query: trimmed, mode, semantic_fallback: result.semantic_fallback };
         }
       } catch {
-        const local = rankLocally(trimmed, allJokes, mode);
+        const local = rankLocally(trimmed, visibleJokes, mode);
         result = { keyword_results: local.keyword, semantic_results: local.semantic, query: trimmed, mode };
       }
       setSearchResponse(result);
@@ -476,13 +484,19 @@ function App() {
     } finally { setIsSearching(false); }
   };
 
+  const visibleSearchResponse = useMemo(() => {
+    if (!searchResponse) return null;
+    const visible = (items: Joke[] | undefined) => (items ?? []).filter((joke) => !joke.isAdult || allowAdultJokes);
+    return { ...searchResponse, keyword_results: visible(searchResponse.keyword_results), semantic_results: visible(searchResponse.semantic_results), results: visible(searchResponse.results) };
+  }, [searchResponse, allowAdultJokes]);
+
   const allSearchResultIds = useMemo(() => new Set([
-    ...(searchResponse?.keyword_results ?? []).filter((joke) => matchesSelectedTriggers(joke, activeTriggers)).map((joke) => joke.id),
-    ...(searchResponse?.semantic_results ?? []).filter((joke) => matchesSelectedTriggers(joke, activeTriggers)).map((joke) => joke.id),
-  ]), [searchResponse, activeTriggers]);
+    ...(visibleSearchResponse?.keyword_results ?? []).filter((joke) => matchesSelectedTriggers(joke, activeTriggers)).map((joke) => joke.id),
+    ...(visibleSearchResponse?.semantic_results ?? []).filter((joke) => matchesSelectedTriggers(joke, activeTriggers)).map((joke) => joke.id),
+  ]), [visibleSearchResponse, activeTriggers]);
 
   const filteredJokes = useMemo(() => {
-    let list = [...allJokes];
+    let list = [...visibleJokes];
     if (clusterFilters.length) list = list.filter((joke) => clusterFilters.includes(joke.cluster.slug));
     list = list.filter((joke) => matchesSelectedTriggers(joke, activeTriggers));
     if (onlyMine) list = currentUser ? list.filter((joke) => joke.author.id === currentUser.id) : [];
@@ -502,7 +516,7 @@ function App() {
       default: list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
     }
     return list;
-  }, [allJokes, clusterFilters, activeTriggers, onlyMine, page, profileId, sortMode, currentUser]);
+  }, [visibleJokes, clusterFilters, activeTriggers, onlyMine, page, profileId, sortMode, currentUser]);
 
   useEffect(() => { setVisibleCount(8); }, [page, clusterFilters, activeTriggers, onlyMine, sortMode, submittedQuery]);
   useEffect(() => {
@@ -532,7 +546,7 @@ function App() {
     showToast('Сохранено в вашей коллекции.');
   };
   const openJoke = (id: string) => {
-    const joke = allJokes.find((item) => item.id === id);
+    const joke = visibleJokes.find((item) => item.id === id);
     if (joke) setSelectedJoke(joke);
     setDetailId(id);
     navigate(`/joke/${encodeURIComponent(id)}`);
@@ -570,7 +584,8 @@ function App() {
     } catch { showToast('Не получилось поделиться ссылкой.'); }
   };
 
-  const closeAddModal = () => setShowAddModal(false);
+  const closeAddModal = () => { setShowAddModal(false); setEditingJoke(null); };
+  const startEditJoke = (joke: Joke) => { setShowAddModal(false); setEditingJoke(joke); };
   const handleInstall = async () => {
     if (installPrompt) { await installPrompt.prompt(); setInstallPrompt(null); return; }
     setOnboardingStep(3); setShowOnboarding(true);
@@ -584,6 +599,13 @@ function App() {
       } catch { showToast('Не удалось связаться с сервером. Попробуйте выйти ещё раз.'); return; }
     }
     setCurrentUser(null);
+    setAllJokes((current) => current.filter((joke) => !joke.isAdult));
+    setSearchResponse(null);
+    setSelectedJoke((current) => current?.isAdult ? null : current);
+    setHoveredJoke((current) => current?.isAdult ? null : current);
+    setMapCollectionCount(null);
+    mapLoadedRequestRef.current = null;
+    void refreshPopularTriggers();
     setProfileId('me');
     navigate('/user/me');
     setCredits(0);
@@ -594,9 +616,9 @@ function App() {
   const currentProfile = useMemo<Author | null>(() => {
     if (profileId === 'me' || currentUser?.id === profileId) return currentUser;
     if (publicProfile?.id === profileId) return publicProfile;
-    return allJokes.find((joke) => joke.author.id === profileId)?.author ?? null;
-  }, [profileId, allJokes, currentUser, publicProfile]);
-  const detailJoke = allJokes.find((joke) => joke.id === detailId) ?? null;
+    return visibleJokes.find((joke) => joke.author.id === profileId)?.author ?? null;
+  }, [profileId, visibleJokes, currentUser, publicProfile]);
+  const detailJoke = visibleJokes.find((joke) => joke.id === detailId) ?? null;
   const detailJokeLoaded = detailJoke !== null;
   useEffect(() => {
     if (page !== 'detail' || !detailId || !backendAvailable || detailJokeLoaded) return;
@@ -615,7 +637,7 @@ function App() {
       setSelectedJoke(allJokes[0] ?? null);
     }
   }, [allJokes, selectedJoke]);
-  const similarJokes = detailJoke ? allJokes.filter((item) => item.id !== detailJoke.id)
+  const similarJokes = detailJoke ? visibleJokes.filter((item) => item.id !== detailJoke.id)
     .map((item) => ({ item, score: item.triggers.filter((tag) => detailJoke.triggers.includes(tag)).length + (item.cluster.slug === detailJoke.cluster.slug ? 1 : 0) }))
     .sort((a, b) => b.score - a.score).slice(0, 3).map(({ item }) => item) : [];
 
@@ -668,12 +690,12 @@ function App() {
 
         <div className="content-wrap">
           {page === 'home' && <HomePage
-            allJokes={allJokes} mapCollectionLoading={mapCollectionLoading} mapCollectionCount={mapCollectionCount} mapCollectionError={mapCollectionError} backendAvailable={backendAvailable} onRefreshMapCollection={() => setMapRefreshRequest((request) => request + 1)} onClearTags={clearTagFilters}
+            allJokes={visibleJokes} mapCollectionLoading={mapCollectionLoading} mapCollectionCount={mapCollectionCount} mapCollectionError={mapCollectionError} backendAvailable={backendAvailable} onRefreshMapCollection={() => setMapRefreshRequest((request) => request + 1)} onClearTags={clearTagFilters}
             filteredJokes={filteredJokes} popularTriggers={popularTriggers} visibleCount={visibleCount} setVisibleCount={setVisibleCount}
-            selectedJoke={selectedJoke} setSelectedJoke={setSelectedJoke} hoveredJoke={hoveredJoke} setHoveredJoke={setHoveredJoke}
+            selectedJoke={selectedJoke && (!selectedJoke.isAdult || allowAdultJokes) ? selectedJoke : visibleJokes[0] ?? null} setSelectedJoke={setSelectedJoke} hoveredJoke={hoveredJoke} setHoveredJoke={setHoveredJoke}
             searchText={searchText} setSearchText={setSearchText} searchInputRef={searchInputRef} submittedQuery={submittedQuery}
             searchMode={searchMode} setSearchMode={(mode) => { setSearchMode(mode); if (submittedQuery) void runSearch(submittedQuery, mode); }}
-            searchResponse={searchResponse} allSearchResultIds={allSearchResultIds} isSearching={isSearching} runSearch={runSearch}
+            searchResponse={visibleSearchResponse} allSearchResultIds={allSearchResultIds} isSearching={isSearching} runSearch={runSearch}
             activeTriggers={activeTriggers} clusterFilters={clusterFilters} setClusterFilters={setClusterFilters}
             sortMode={sortMode} setSortMode={setSortMode} onlyMine={onlyMine} setOnlyMine={setOnlyMine}
             showClusterMenu={showClusterMenu} setShowClusterMenu={setShowClusterMenu} sentinelRef={sentinelRef}
@@ -682,11 +704,11 @@ function App() {
             onVoice={() => startVoice((value) => { setSearchText(value); searchInputRef.current?.focus(); })}
             onAdd={() => setShowAddModal(true)} onClear={() => { setSubmittedQuery(''); setSearchResponse(null); setSearchText(''); setActiveTriggers([]); setClusterFilters([]); window.history.pushState({}, '', '/'); }}
           />}
-          {page === 'standup' && <StandupPage credits={credits} setCredits={setCredits} jokes={allJokes} showToast={showToast} backendAvailable={backendAvailable} authenticated={Boolean(currentUser)} onTopUp={() => setShowCreditsModal(true)} onVoice={(setter, current) => startVoice(setter, current)} />}
+          {page === 'standup' && <StandupPage credits={credits} setCredits={setCredits} jokes={visibleJokes} showToast={showToast} backendAvailable={backendAvailable} authenticated={Boolean(currentUser)} onTopUp={() => setShowCreditsModal(true)} onVoice={(setter, current) => startVoice(setter, current)} />}
           {page === 'favorites' && <FavoritesPage jokes={filteredJokes} onLike={toggleLike} onFavorite={toggleFavorite} onTag={openTag} onProfile={openProfile} onOpen={openJoke} onShare={shareJoke} onExplore={() => navigate('/')} authRequired={backendAvailable && !currentUser} hasMore={serverHasMore} loadingMore={loadingMore} onLoadMore={loadMoreServer} />}
-          {page === 'profile' && (currentProfile ? <ProfilePage user={currentProfile} isOwner={profileId === 'me' || profileId === currentUser?.id} authenticated={Boolean(currentUser)} onLogout={signOut} jokes={filteredJokes} allJokes={allJokes} onLike={toggleLike} onFavorite={toggleFavorite} onTag={openTag} onProfile={openProfile} onOpen={openJoke} onShare={shareJoke} onAdd={() => setShowAddModal(true)} hasMore={serverHasMore} loadingMore={loadingMore} onLoadMore={loadMoreServer} /> : <ProfileUnavailable profileId={profileId} backendAvailable={backendAvailable} />)}
-          {page === 'detail' && detailJoke ? <DetailPage joke={detailJoke} similar={similarJokes} onLike={toggleLike} onFavorite={toggleFavorite} onTag={openTag} onProfile={openProfile} onOpen={openJoke} onShare={shareJoke} onBack={() => navigate('/')} /> : page === 'detail' ? <section className="detail-page"><EmptyState title="Шутка не найдена" text="В коллекции пока нет этой публикации." button="Вернуться в галактику" onClick={() => navigate('/')} /></section> : null}
-          {page === 'admin' && <AdminConsole jokes={allJokes} setJokes={setAllJokes} onlineMode={backendAvailable} showToast={showToast} />}
+          {page === 'profile' && (currentProfile ? <ProfilePage user={currentProfile} isOwner={profileId === 'me' || profileId === currentUser?.id} authenticated={Boolean(currentUser)} onLogout={signOut} jokes={filteredJokes} allJokes={visibleJokes} onLike={toggleLike} onFavorite={toggleFavorite} onTag={openTag} onProfile={openProfile} onOpen={openJoke} onShare={shareJoke} onAdd={() => setShowAddModal(true)} onEdit={startEditJoke} hasMore={serverHasMore} loadingMore={loadingMore} onLoadMore={loadMoreServer} /> : <ProfileUnavailable profileId={profileId} backendAvailable={backendAvailable} />)}
+          {page === 'detail' && detailJoke ? <DetailPage joke={detailJoke} similar={similarJokes} onLike={toggleLike} onFavorite={toggleFavorite} onTag={openTag} onProfile={openProfile} onOpen={openJoke} onShare={shareJoke} onBack={() => navigate('/')} onEdit={currentUser?.id === detailJoke.author.id ? startEditJoke : undefined} /> : page === 'detail' ? <section className="detail-page"><EmptyState title="Шутка не найдена" text="В коллекции пока нет этой публикации." button="Вернуться в галактику" onClick={() => navigate('/')} /></section> : null}
+          {page === 'admin' && <AdminConsole jokes={allJokes} setJokes={setAllJokes} onlineMode={backendAvailable} showToast={showToast} onRefreshTriggers={refreshPopularTriggers} />}
         </div>
         <footer className="app-footer"><span>© 2026 Галактика юмора</span><span>Собрано с <span className="footer-heart">♥</span> и самоиронией</span><button onClick={() => { setOnboardingStep(0); setShowOnboarding(true); }}>Как это работает?</button></footer>
       </main>
@@ -694,8 +716,21 @@ function App() {
     </div>
 
     {showOnboarding && <OnboardingModal step={onboardingStep} setStep={setOnboardingStep} onClose={finishOnboarding} />}
-    {showAddModal && <AddJokeModal onClose={closeAddModal} onlineMode={backendAvailable} authRequired={!backendAvailable || !currentUser} onSave={(joke) => {
-      setAllJokes((current) => [joke, ...current]); setSelectedJoke(joke); setVisibleCount((count) => count + 1); void refreshPopularTriggers(); showToast('Шутка добавлена в Галактику. Спасибо!'); closeAddModal();
+    {(showAddModal || editingJoke) && <AddJokeModal initialJoke={editingJoke ?? undefined} onClose={closeAddModal} onlineMode={backendAvailable} authRequired={!backendAvailable || !currentUser} onSave={(joke) => {
+      if (editingJoke) {
+        setAllJokes((current) => current.map((item) => item.id === joke.id ? joke : item));
+        setSelectedJoke(joke);
+        setSearchResponse(null);
+        void refreshPopularTriggers();
+        showToast('Изменения сохранены.');
+      } else {
+        setAllJokes((current) => [joke, ...current]);
+        setSelectedJoke(joke);
+        setVisibleCount((count) => count + 1);
+        void refreshPopularTriggers();
+        showToast('Шутка добавлена в Галактику. Спасибо!');
+      }
+      closeAddModal();
     }} onToast={showToast} />}
     {showCreditsModal && <CreditsModal onClose={() => setShowCreditsModal(false)} credits={credits} backendAvailable={backendAvailable} authenticated={Boolean(currentUser)} email={currentUser?.email ?? ''} onToast={showToast} />}
     {toastMessage && <Toast message={toastMessage} onClose={() => setToastMessage('')} />}
@@ -836,7 +871,7 @@ function HomePage(props: {
           onSelect={setSelectedJoke}
           onHover={setHoveredJoke}
         /></Suspense>
-          {hoveredJoke && <div className="galaxy-hover-card"><span className="cluster-dot" style={{ background: hoveredJoke.cluster.color }} /><span>{hoveredJoke.text.replace(/\n/g, ' ').slice(0, 88)}{hoveredJoke.text.length > 88 ? '…' : ''}</span><ArrowUpRight size={14} /></div>}
+          {hoveredJoke && <div className="galaxy-hover-card"><span className="cluster-dot" style={{ background: hoveredJoke.cluster.color }} /><span>{hoveredJoke.text.replace(/\n/g, ' ').slice(0, 88)}{hoveredJoke.text.length > 88 ? '…' : ''}</span>{hoveredJoke.isAdult && <span className="adult-badge" aria-label="Для взрослых, 18+">18+</span>}<ArrowUpRight size={14} /></div>}
           <div className="galaxy-stat"><span className="galaxy-stat-number">{galaxyJokes.length.toLocaleString('ru-RU')}</span><span>{mapCollectionLoading ? 'загружаем коллекцию…' : 'точек на карте'}</span></div>
         </div>
         <div className="galaxy-legend">
@@ -862,7 +897,7 @@ function HomePage(props: {
         {searchResponse && <div className="map-search-note"><span className="map-search-pulse" />{allSearchResultIds.size} шуток подсвечены по запросу «{submittedQuery}»</div>}
       </div>
       {selectedJoke ? <aside className="panel featured-panel">
-        <div className="featured-header"><div><span className="section-kicker">НА ЭТОЙ ОРБИТЕ</span><span className="featured-counter">№ {String(Number(selectedJoke.id) || 1).padStart(2, '0')}</span></div><button onClick={() => onShare(selectedJoke.id)} aria-label="Поделиться"><Share2 size={15} /></button></div>
+        <div className="featured-header"><div><span className="section-kicker">НА ЭТОЙ ОРБИТЕ</span><span className="featured-counter">№ {String(Number(selectedJoke.id) || 1).padStart(2, '0')}</span>{selectedJoke.isAdult && <span className="adult-badge" aria-label="Для взрослых, 18+">18+</span>}</div><button onClick={() => onShare(selectedJoke.id)} aria-label="Поделиться"><Share2 size={15} /></button></div>
         <div className="featured-quote-mark">“</div>
         <button className="featured-text" onClick={() => onOpen(selectedJoke.id)}>{selectedJoke.text}</button>
         <div className="featured-cluster"><span style={{ background: selectedJoke.cluster.color }} />{selectedJoke.cluster.name}</div>
@@ -1043,9 +1078,9 @@ function ProfileUnavailable({ profileId, backendAvailable }: { profileId: string
   return <section className="profile-page"><div className="empty-state"><span className="empty-icon">{isOwnProfile ? <LockKeyhole size={20} /> : <UserRound size={20} />}</span><h3>{isOwnProfile ? backendAvailable ? 'Войдите, чтобы открыть профиль' : 'Профиль временно недоступен' : 'Профиль не найден'}</h3><p>{isOwnProfile ? backendAvailable ? 'После входа здесь появятся ваши публикации и сохранённые шутки.' : 'Подключите сервер, чтобы загрузить профиль.' : 'Публичный профиль появится здесь после первой публикации автора.'}</p>{isOwnProfile && backendAvailable && <a className="button button-secondary button-small" href="/auth/yandex/login">Войти через Яндекс <ArrowRight size={14} /></a>}</div></section>;
 }
 
-function ProfilePage({ user, isOwner, authenticated, onLogout, jokes, allJokes, onLike, onFavorite, onTag, onProfile, onOpen, onShare, onAdd, hasMore, loadingMore, onLoadMore }: {
+function ProfilePage({ user, isOwner, authenticated, onLogout, jokes, allJokes, onLike, onFavorite, onTag, onProfile, onOpen, onShare, onAdd, onEdit, hasMore, loadingMore, onLoadMore }: {
   user: Author; isOwner: boolean; authenticated: boolean; onLogout: () => void; jokes: Joke[]; allJokes: Joke[]; onLike: (id: string) => void; onFavorite: (id: string) => void;
-  onTag: (tag: string) => void; onProfile: (id: string) => void; onOpen: (id: string) => void; onShare: (id: string) => void; onAdd: () => void;
+  onTag: (tag: string) => void; onProfile: (id: string) => void; onOpen: (id: string) => void; onShare: (id: string) => void; onAdd: () => void; onEdit?: (joke: Joke) => void;
   hasMore: boolean; loadingMore: boolean; onLoadMore: () => Promise<void>;
 }) {
   const [tab, setTab] = useState<'posts' | 'favorites'>('posts');
@@ -1058,17 +1093,17 @@ function ProfilePage({ user, isOwner, authenticated, onLogout, jokes, allJokes, 
     try { await navigator.clipboard.writeText(`${window.location.origin}/user/${encodeURIComponent(user.id)}`); }
     catch { /* sharing from Web Share API below */ }
   };
-  return <section className="profile-page"><div className="profile-cover"><span className="cover-orbit cover-orbit-a" /><span className="cover-orbit cover-orbit-b" /><span className="cover-glow" /><span className="cover-star cover-star-a">✦</span><span className="cover-star cover-star-b">✧</span><span className="cover-label">АВТОРСКАЯ ОРБИТА</span></div><div className="profile-identity"><div className="profile-avatar-wrap"><Avatar user={user} size="large" /></div><div className="profile-heading-copy"><div className="profile-name-row"><h1>{user.username}</h1>{isOwner && <span className="profile-owner-pill"><UserRound size={12} />Это вы</span>}</div><p>{user.bio || 'Описание не добавлено.'}</p><span className="profile-joined"><Clock3 size={13} />{joined}</span></div><div className="profile-actions"><button className="button button-secondary" onClick={() => { void shareProfile(); if (navigator.share) navigator.share({ title: `Профиль ${user.username}`, url: `${window.location.origin}/user/${user.id}` }).catch(() => undefined); }}><Share2 size={15} />Поделиться профилем</button>{isOwner && <>{authenticated ? <button type="button" className="profile-login-link" onClick={() => void onLogout()}>Выйти из аккаунта <ArrowUpRight size={12} /></button> : <a className="profile-login-link" href="/auth/yandex/login">Войти через Яндекс <ArrowUpRight size={12} /></a>}<button className="button button-primary" onClick={onAdd}><Plus size={15} />Новая шутка</button></>}</div></div><div className="profile-stats"><div><b>{jokeCount}</b><span>шуток</span></div><div><b>{likes.toLocaleString('ru-RU')}</b><span>лайков</span></div><div><b>{profileJokes.reduce((sum, joke) => sum + joke.favoritesCount, 0)}</b><span>сохранений</span></div></div><div className="profile-tabs"><button className={tab === 'posts' ? 'profile-tab-active' : ''} onClick={() => setTab('posts')}><FileText size={15} />Публикации <span>{jokeCount}</span></button>{isOwner && <button className={tab === 'favorites' ? 'profile-tab-active' : ''} onClick={() => setTab('favorites')}><Bookmark size={15} />Избранное <span>{allJokes.filter((joke) => joke.favorited).length}</span><LockKeyhole size={12} /></button>}</div>{visible.length ? <div className="feed-grid profile-feed">{visible.map((joke) => <JokeCard key={joke.id} joke={joke} onLike={onLike} onFavorite={onFavorite} onTag={onTag} onProfile={onProfile} onOpen={onOpen} onShare={onShare} />)}</div> : <EmptyState title={tab === 'favorites' ? 'В избранном пока пусто' : isOwner ? 'Ваша первая шутка ещё впереди' : 'Публикаций пока нет'} text={tab === 'favorites' ? 'Сохранённые шутки доступны только вам.' : 'Новая авторская шутка появится здесь.'} button={isOwner && tab === 'posts' ? 'Добавить шутку' : undefined} onClick={onAdd} />}{tab === 'posts' && hasMore && <div className="feed-sentinel"><span>{loadingMore ? 'Загружаем публикации…' : 'У автора есть ещё публикации.'}</span><button disabled={loadingMore} onClick={() => void onLoadMore()}>{loadingMore ? 'Загружаем…' : 'Показать ещё'}</button></div>}</section>;
+  return <section className="profile-page"><div className="profile-cover"><span className="cover-orbit cover-orbit-a" /><span className="cover-orbit cover-orbit-b" /><span className="cover-glow" /><span className="cover-star cover-star-a">✦</span><span className="cover-star cover-star-b">✧</span><span className="cover-label">АВТОРСКАЯ ОРБИТА</span></div><div className="profile-identity"><div className="profile-avatar-wrap"><Avatar user={user} size="large" /></div><div className="profile-heading-copy"><div className="profile-name-row"><h1>{user.username}</h1>{isOwner && <span className="profile-owner-pill"><UserRound size={12} />Это вы</span>}</div><p>{user.bio || 'Описание не добавлено.'}</p><span className="profile-joined"><Clock3 size={13} />{joined}</span></div><div className="profile-actions"><button className="button button-secondary" onClick={() => { void shareProfile(); if (navigator.share) navigator.share({ title: `Профиль ${user.username}`, url: `${window.location.origin}/user/${user.id}` }).catch(() => undefined); }}><Share2 size={15} />Поделиться профилем</button>{isOwner && <>{authenticated ? <button type="button" className="profile-login-link" onClick={() => void onLogout()}>Выйти из аккаунта <ArrowUpRight size={12} /></button> : <a className="profile-login-link" href="/auth/yandex/login">Войти через Яндекс <ArrowUpRight size={12} /></a>}<button className="button button-primary" onClick={onAdd}><Plus size={15} />Новая шутка</button></>}</div></div><div className="profile-stats"><div><b>{jokeCount}</b><span>шуток</span></div><div><b>{likes.toLocaleString('ru-RU')}</b><span>лайков</span></div><div><b>{profileJokes.reduce((sum, joke) => sum + joke.favoritesCount, 0)}</b><span>сохранений</span></div></div><div className="profile-tabs"><button className={tab === 'posts' ? 'profile-tab-active' : ''} onClick={() => setTab('posts')}><FileText size={15} />Публикации <span>{jokeCount}</span></button>{isOwner && <button className={tab === 'favorites' ? 'profile-tab-active' : ''} onClick={() => setTab('favorites')}><Bookmark size={15} />Избранное <span>{allJokes.filter((joke) => joke.favorited).length}</span><LockKeyhole size={12} /></button>}</div>{visible.length ? <div className="feed-grid profile-feed">{visible.map((joke) => <JokeCard key={joke.id} joke={joke} onLike={onLike} onFavorite={onFavorite} onTag={onTag} onProfile={onProfile} onOpen={onOpen} onShare={onShare} onEdit={tab === 'posts' && isOwner ? onEdit : undefined} />)}</div> : <EmptyState title={tab === 'favorites' ? 'В избранном пока пусто' : isOwner ? 'Ваша первая шутка ещё впереди' : 'Публикаций пока нет'} text={tab === 'favorites' ? 'Сохранённые шутки доступны только вам.' : 'Новая авторская шутка появится здесь.'} button={isOwner && tab === 'posts' ? 'Добавить шутку' : undefined} onClick={onAdd} />}{tab === 'posts' && hasMore && <div className="feed-sentinel"><span>{loadingMore ? 'Загружаем публикации…' : 'У автора есть ещё публикации.'}</span><button disabled={loadingMore} onClick={() => void onLoadMore()}>{loadingMore ? 'Загружаем…' : 'Показать ещё'}</button></div>}</section>;
 }
 
-function DetailPage({ joke, similar, onLike, onFavorite, onTag, onProfile, onOpen, onShare, onBack }: {
+function DetailPage({ joke, similar, onLike, onFavorite, onTag, onProfile, onOpen, onShare, onBack, onEdit }: {
   joke: Joke; similar: Joke[]; onLike: (id: string) => void; onFavorite: (id: string) => void; onTag: (tag: string) => void;
-  onProfile: (id: string) => void; onOpen: (id: string) => void; onShare: (id: string) => void; onBack: () => void;
+  onProfile: (id: string) => void; onOpen: (id: string) => void; onShare: (id: string) => void; onBack: () => void; onEdit?: (joke: Joke) => void;
 }) {
-  return <article className="detail-page"><button className="back-link" onClick={onBack}><ArrowRight size={14} className="back-arrow" />Назад к галактике</button><div className="detail-layout"><div className="detail-main"><div className="detail-kicker"><span className="cluster-dot" style={{ background: joke.cluster.color }} />{joke.cluster.name}<span>·</span><span>ШУТКА № {joke.id}</span></div><h1>{joke.text.replace(/\n/g, ' ')}</h1><div className="detail-byline"><button className="author-line" onClick={() => onProfile(joke.author.id)}><Avatar user={joke.author} size="normal" /><span><b>{joke.author.username}</b><small>Автор этой шутки</small></span></button><span className="detail-date"><Clock3 size={13} />{new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(joke.createdAt))}</span></div><div className="detail-actions"><button className={`button button-secondary ${joke.liked ? 'button-liked' : ''}`} onClick={() => onLike(joke.id)}><Heart size={16} fill={joke.liked ? 'currentColor' : 'none'} />Нравится · {joke.likesCount}</button><button className={`button button-secondary ${joke.favorited ? 'button-liked' : ''}`} onClick={() => onFavorite(joke.id)}><Bookmark size={15} fill={joke.favorited ? 'currentColor' : 'none'} />В избранное</button><button className="button button-ghost" onClick={() => onShare(joke.id)}><Share2 size={15} />Поделиться</button></div><div className="detail-tags-block"><span className="section-kicker">СМЫСЛОВЫЕ ТРИГГЕРЫ</span><div className="detail-tags">{joke.triggers.map((tag) => <button key={tag} onClick={() => onTag(tag)}>#{tag}<ArrowUpRight size={11} /></button>)}</div></div><div className="detail-cluster-card"><span className="cluster-dot" style={{ background: joke.cluster.color }} /><div><b>Кластер «{joke.cluster.name}»</b><p>{joke.cluster.description}</p></div><button onClick={() => onTag(`cluster:${joke.cluster.slug}`)} aria-label="Открыть кластер"><ArrowUpRight size={15} /></button></div></div><aside className="detail-side"><span className="detail-side-orbit"><span /></span><span className="detail-side-kicker">НЕБО БЕЗ КОНЦА</span><b>У каждой шутки есть своя орбита.</b><p>Переходите по смысловым тегам и открывайте соседние темы.</p><div className="detail-side-stats"><span><Heart size={14} />{joke.likesCount} оценок</span><span><Bookmark size={14} />{joke.favoritesCount} сохранений</span></div></aside></div><section className="similar-section"><div className="feed-heading"><div><span className="section-kicker">СХОЖАЯ ОРБИТА</span><h2>Похожие шутки <span className="feed-count">{similar.length}</span></h2></div><span className="similar-note"><Compass size={14} />по теме и настроению</span></div>{similar.length ? <div className="feed-grid">{similar.map((item) => <JokeCard key={item.id} joke={item} compact onLike={onLike} onFavorite={onFavorite} onTag={onTag} onProfile={onProfile} onOpen={onOpen} onShare={onShare} />)}</div> : <EmptyState title="Похожие шутки появятся скоро" text="Загляните в другие кластеры, пока эта орбита наполняется." />}</section></article>;
+  return <article className="detail-page"><button className="back-link" onClick={onBack}><ArrowRight size={14} className="back-arrow" />Назад к галактике</button><div className="detail-layout"><div className="detail-main"><div className="detail-kicker"><span className="cluster-dot" style={{ background: joke.cluster.color }} />{joke.cluster.name}{joke.isAdult && <span className="adult-badge" aria-label="Для взрослых, 18+">18+</span>}<span>·</span><span>ШУТКА № {joke.id}</span></div><h1>{joke.text.replace(/\n/g, ' ')}</h1><div className="detail-byline"><button className="author-line" onClick={() => onProfile(joke.author.id)}><Avatar user={joke.author} size="normal" /><span><b>{joke.author.username}</b><small>Автор этой шутки</small></span></button><span className="detail-date"><Clock3 size={13} />{new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(joke.createdAt))}</span></div><div className="detail-actions"><button className={`button button-secondary ${joke.liked ? 'button-liked' : ''}`} onClick={() => onLike(joke.id)}><Heart size={16} fill={joke.liked ? 'currentColor' : 'none'} />Нравится · {joke.likesCount}</button><button className={`button button-secondary ${joke.favorited ? 'button-liked' : ''}`} onClick={() => onFavorite(joke.id)}><Bookmark size={15} fill={joke.favorited ? 'currentColor' : 'none'} />В избранное</button><button className="button button-ghost" onClick={() => onShare(joke.id)}><Share2 size={15} />Поделиться</button>{onEdit && <button className="button button-ghost" onClick={() => onEdit(joke)}>Изменить</button>}</div><div className="detail-tags-block"><span className="section-kicker">СМЫСЛОВЫЕ ТРИГГЕРЫ</span><div className="detail-tags">{joke.triggers.map((tag) => <button key={tag} onClick={() => onTag(tag)}>#{tag}<ArrowUpRight size={11} /></button>)}</div></div><div className="detail-cluster-card"><span className="cluster-dot" style={{ background: joke.cluster.color }} /><div><b>Кластер «{joke.cluster.name}»</b><p>{joke.cluster.description}</p></div><button onClick={() => onTag(`cluster:${joke.cluster.slug}`)} aria-label="Открыть кластер"><ArrowUpRight size={15} /></button></div></div><aside className="detail-side"><span className="detail-side-orbit"><span /></span><span className="detail-side-kicker">НЕБО БЕЗ КОНЦА</span><b>У каждой шутки есть своя орбита.</b><p>Переходите по смысловым тегам и открывайте соседние темы.</p><div className="detail-side-stats"><span><Heart size={14} />{joke.likesCount} оценок</span><span><Bookmark size={14} />{joke.favoritesCount} сохранений</span></div></aside></div><section className="similar-section"><div className="feed-heading"><div><span className="section-kicker">СХОЖАЯ ОРБИТА</span><h2>Похожие шутки <span className="feed-count">{similar.length}</span></h2></div><span className="similar-note"><Compass size={14} />по теме и настроению</span></div>{similar.length ? <div className="feed-grid">{similar.map((item) => <JokeCard key={item.id} joke={item} compact onLike={onLike} onFavorite={onFavorite} onTag={onTag} onProfile={onProfile} onOpen={onOpen} onShare={onShare} />)}</div> : <EmptyState title="Похожие шутки появятся скоро" text="Загляните в другие кластеры, пока эта орбита наполняется." />}</section></article>;
 }
 
-function AdminConsole({ jokes, setJokes, onlineMode, showToast }: { jokes: Joke[]; setJokes: React.Dispatch<React.SetStateAction<Joke[]>>; onlineMode: boolean; showToast: (message: string) => void }) {
+function AdminConsole({ jokes, setJokes, onlineMode, showToast, onRefreshTriggers }: { jokes: Joke[]; setJokes: React.Dispatch<React.SetStateAction<Joke[]>>; onlineMode: boolean; showToast: (message: string) => void; onRefreshTriggers: () => Promise<void> }) {
   const [moderationJokes, setModerationJokes] = useState<Joke[]>(jokes);
   const [moderationMessage, setModerationMessage] = useState('');
   const [jokePage, setJokePage] = useState(1);
@@ -1169,6 +1204,7 @@ function AdminConsole({ jokes, setJokes, onlineMode, showToast }: { jokes: Joke[
       setModerationJokes((current) => current.map((item) => item.id === joke.id ? payload : item));
       setJokes((current) => current.map((item) => item.id === joke.id ? payload : item));
     }
+    void onRefreshTriggers();
     return payload;
   };
   const editJoke = async (joke: Joke) => {
@@ -1181,6 +1217,10 @@ function AdminConsole({ jokes, setJokes, onlineMode, showToast }: { jokes: Joke[
     try { await adminRequest(joke, 'PATCH', { is_duplicate: !joke.isDuplicate }); showToast(joke.isDuplicate ? 'Шутка снова видна в коллекции.' : 'Шутка помечена как возможный дубль.'); }
     catch (error) { showToast(error instanceof Error ? error.message : 'Не удалось обновить отметку.'); }
   };
+  const toggleAdult = async (joke: Joke) => {
+    try { await adminRequest(joke, 'PATCH', { is_adult: !joke.isAdult }); showToast(joke.isAdult ? 'Метка 18+ снята.' : 'Шутка отмечена как 18+.'); }
+    catch (error) { showToast(error instanceof Error ? error.message : 'Не удалось обновить метку 18+.'); }
+  };
   const deleteJoke = async (joke: Joke) => {
     if (!window.confirm('Удалить эту шутку без возможности восстановления?')) return;
     try { await adminRequest(joke, 'DELETE'); showToast('Шутка удалена.'); }
@@ -1190,7 +1230,7 @@ function AdminConsole({ jokes, setJokes, onlineMode, showToast }: { jokes: Joke[
   const paymentPackageLabel = (code: string) => ({ pack_50: 'Пакет 50', pack_100: 'Пакет 100', pack_200: 'Пакет 200' }[code] ?? 'Пакет генераций');
 
   return <section className="admin-page"><div className="page-intro"><div className="eyebrow"><span className="eyebrow-line" /> УПРАВЛЕНИЕ ГАЛАКТИКОЙ</div><h1>Панель <span>редакции.</span></h1><p>Импортируйте коллекции, модерируйте дубликаты и следите за платежами.</p></div><div className="admin-notice"><Shield size={18} /><div><b>Доступ только для роли «администратор»</b><span>Действия защищены серверной проверкой. Назначьте роль в таблице users после входа через Яндекс ID.</span></div><a href="/auth/yandex/login" className="button button-secondary">Войти через Яндекс <ArrowUpRight size={14} /></a></div><div className="admin-grid"><section className="panel import-panel"><div className="step-kicker"><span>01</span> МАССОВЫЙ ИМПОРТ</div><h2>Загрузить CSV</h2><p>UTF-8, разделитель «;». Колонки: <code>id;text;triggers;cluster</code>.</p><input ref={inputRef} type="file" accept=".csv,text/csv" hidden onChange={(event) => setSelectedFile(event.target.files?.[0] ?? null)} /><button className="csv-dropzone" onClick={() => inputRef.current?.click()}><Upload size={23} /><b>{selectedFile?.name ?? 'Выберите CSV-файл'}</b><small>{selectedFile ? `${(selectedFile.size / 1024).toFixed(1)} КБ · готов к загрузке` : 'Максимальный размер — 10 МБ · до 50 000 строк'}</small></button><div className="import-meta"><span><Zap size={13} />До 15 шуток в секунду</span><span><Sparkles size={13} />Теги и эмбеддинги автоматически</span></div><button className="button button-primary import-button" disabled={uploadBusy || !selectedFile} onClick={() => void upload()}>{uploadBusy ? <LoaderCircle size={15} className="spin" /> : <Upload size={15} />}{uploadBusy ? 'Запускаем…' : 'Начать импорт'}<ArrowRight size={14} /></button>{job && <div className="import-result"><div className="progress-track"><span style={{ width: `${job.progress}%` }} /></div><b>{job.name}</b><br />{job.message}</div>}</section><section className="panel admin-queue"><div className="step-kicker"><span>02</span> СЛУЖЕБНАЯ ИНФОРМАЦИЯ</div><h2>Очередь и правила</h2><div className="admin-quick-stats"><div><b>{clusters.length}</b><span>кластеров по умолчанию</span></div><div><b>{moderationJokes.filter((item) => item.isDuplicate).length}</b><span>помечено как дубли</span></div></div><div className="queue-empty"><span><Clock3 size={17} /></span><b>Импорт работает в фоне</b><small>Статус задачи обновляется автоматически. Ошибки строк отображаются в карточке задания.</small></div></section></div>
-    <section className="panel admin-moderation"><div className="admin-section-heading"><div><div className="step-kicker"><span>03</span> МОДЕРАЦИЯ</div><h2>Последние шутки</h2></div><span>{moderationJokes.length} шуток на странице · страница {jokePage}</span></div>{moderationMessage && <p className="admin-payment-message"><LockKeyhole size={14} />{moderationMessage}</p>}<div className="admin-joke-list">{moderationJokes.slice(0, 30).map((joke) => <div className={`admin-joke-row ${joke.isDuplicate ? 'admin-joke-duplicate' : ''}`} key={joke.id}><span className="cluster-dot" style={{ background: joke.cluster.color }} /><div className="admin-joke-copy"><b>{joke.text.replace(/\n/g, ' ')}</b><small>№ {joke.id} · {joke.cluster.name}{joke.isDuplicate ? ' · возможный дубль' : ''}</small></div><button className="admin-row-action" onClick={() => void editJoke(joke)}>Изменить</button><button className="admin-row-action" onClick={() => void toggleDuplicate(joke)}>{joke.isDuplicate ? 'Вернуть' : 'Дубль'}</button><button className="admin-row-delete" onClick={() => void deleteJoke(joke)} aria-label="Удалить шутку">×</button></div>)}</div>{jokeHasMore && <div className="admin-pagination"><button className="button button-secondary" disabled={loadingJokes} onClick={() => void loadModerationPage(jokePage + 1, true)}>{loadingJokes ? <LoaderCircle size={14} className="spin" /> : <ChevronDown size={14} />}Загрузить ещё шутки</button></div>}{loadingJokes && moderationJokes.length === 0 && <p className="admin-payment-message">Загружаем коллекцию…</p>}</section>
+    <section className="panel admin-moderation"><div className="admin-section-heading"><div><div className="step-kicker"><span>03</span> МОДЕРАЦИЯ</div><h2>Последние шутки</h2></div><span>{moderationJokes.length} шуток на странице · страница {jokePage}</span></div>{moderationMessage && <p className="admin-payment-message"><LockKeyhole size={14} />{moderationMessage}</p>}<div className="admin-joke-list">{moderationJokes.slice(0, 30).map((joke) => <div className={`admin-joke-row ${joke.isDuplicate ? 'admin-joke-duplicate' : ''}`} key={joke.id}><span className="cluster-dot" style={{ background: joke.cluster.color }} /><div className="admin-joke-copy"><b>{joke.text.replace(/\n/g, ' ')}</b><small>№ {joke.id} · {joke.cluster.name}{joke.isDuplicate ? ' · возможный дубль' : ''}{joke.isAdult ? ' · 18+' : ''}</small></div><button className="admin-row-action" onClick={() => void editJoke(joke)}>Изменить</button><button className="admin-row-action" onClick={() => void toggleDuplicate(joke)}>{joke.isDuplicate ? 'Вернуть' : 'Дубль'}</button><button className="admin-row-action" onClick={() => void toggleAdult(joke)}>{joke.isAdult ? 'Снять 18+' : '18+'}</button><button className="admin-row-delete" onClick={() => void deleteJoke(joke)} aria-label="Удалить шутку">×</button></div>)}</div>{jokeHasMore && <div className="admin-pagination"><button className="button button-secondary" disabled={loadingJokes} onClick={() => void loadModerationPage(jokePage + 1, true)}>{loadingJokes ? <LoaderCircle size={14} className="spin" /> : <ChevronDown size={14} />}Загрузить ещё шутки</button></div>}{loadingJokes && moderationJokes.length === 0 && <p className="admin-payment-message">Загружаем коллекцию…</p>}</section>
     <section className="panel admin-payments"><div className="admin-section-heading"><div><div className="step-kicker"><span>04</span> ОПЛАТЫ</div><h2>История платежей</h2></div><CreditCard size={17} /></div>{paymentsMessage ? <p className="admin-payment-message"><LockKeyhole size={14} />{paymentsMessage}</p> : payments.length ? <div className="payment-table">{payments.map((payment) => <div className="payment-row" key={payment.id}><span>{payment.username}</span><span>{paymentPackageLabel(payment.package_code)}</span><span>{payment.credits_amount} генераций</span><b>{payment.amount_rub} ₽</b><small>{paymentStatusLabel(payment.status)}</small></div>)}</div> : <p className="admin-payment-message">Платежей пока нет.</p>}</section>
   </section>;
 }
@@ -1227,10 +1267,11 @@ function OnboardingModal({ step, setStep, onClose }: { step: number; setStep: Re
   </ModalFrame>;
 }
 
-function AddJokeModal({ onClose, onSave, onToast, onlineMode, authRequired }: { onClose: () => void; onSave: (joke: Joke) => void; onToast: (message: string) => void; onlineMode: boolean; authRequired: boolean }) {
-  const [text, setText] = useState('');
-  const [clusterSlug, setClusterSlug] = useState(clusters[0].slug);
-  const [triggers, setTriggers] = useState<string[]>([]);
+function AddJokeModal({ onClose, onSave, onToast, onlineMode, authRequired, initialJoke }: { onClose: () => void; onSave: (joke: Joke) => void; onToast: (message: string) => void; onlineMode: boolean; authRequired: boolean; initialJoke?: Joke }) {
+  const [text, setText] = useState(initialJoke?.text ?? '');
+  const [clusterSlug, setClusterSlug] = useState(initialJoke?.cluster.slug ?? clusters[0].slug);
+  const [triggers, setTriggers] = useState<string[]>(initialJoke?.triggers ?? []);
+  const [isAdult, setIsAdult] = useState(initialJoke?.isAdult ?? false);
   const [analyzing, setAnalyzing] = useState(false);
   const [saving, setSaving] = useState(false);
   const currentCluster = clusters.find((cluster) => cluster.slug === clusterSlug) ?? clusters[0];
@@ -1252,14 +1293,16 @@ function AddJokeModal({ onClose, onSave, onToast, onlineMode, authRequired }: { 
     if (text.trim().length < 8) { onToast('Сначала напишите шутку.'); return; }
     setSaving(true);
     try {
-      const joke = await submitJoke(text.trim(), clusterSlug, triggers);
+      const joke = initialJoke
+        ? await updateJoke(initialJoke.id, { text: text.trim(), cluster: clusterSlug, triggers, isAdult })
+        : await submitJoke(text.trim(), clusterSlug, triggers, isAdult);
       if (!joke?.id || !joke.cluster) throw new Error('Сервер не подтвердил публикацию.');
       onSave(joke);
     } catch (error) {
       onToast(error instanceof Error ? error.message : 'Не удалось опубликовать шутку.');
     } finally { setSaving(false); }
   };
-  return <ModalFrame onClose={onClose} className="add-modal"><div className="modal-header"><span className="modal-orbit-icon"><Plus size={17} /></span><div><span className="section-kicker">ПОПОЛНИТЬ ГАЛАКТИКУ</span><h2>Поделитесь смешным</h2></div><button className="modal-close-inline" onClick={onClose} aria-label="Закрыть"><X size={17} /></button></div><p className="modal-intro">Одна хорошая шутка — уже своя маленькая звезда.</p><label className="field-label" htmlFor="joke-text">Текст шутки</label><textarea id="joke-text" className="modal-textarea" value={text} onChange={(event) => setText(event.target.value)} placeholder="Запишите шутку целиком — с паузами, если они важны…" maxLength={1400} /><div className="textarea-foot"><button className="ai-analyze-link" onClick={() => void analyze()} disabled={analyzing}>{analyzing ? <LoaderCircle size={14} className="spin" /> : <Wand2 size={14} />}{analyzing ? 'Анализируем…' : 'Подобрать теги и кластер'}</button><span>{text.length} / 1400</span></div><label className="field-label" htmlFor="cluster-select">Кластер</label><div className="select-wrap"><span className="cluster-dot" style={{ background: currentCluster.color }} /><select id="cluster-select" value={clusterSlug} onChange={(event) => setClusterSlug(event.target.value)}>{clusters.map((cluster) => <option value={cluster.slug} key={cluster.slug}>{cluster.name}</option>)}</select><ChevronDown size={15} /></div><div className="cluster-description">{currentCluster.description}</div>{triggers.length > 0 && <div className="draft-trigger-wrap"><span className="field-label">ИИ предложил теги</span><div className="draft-triggers">{triggers.map((trigger) => <span key={trigger}>#{trigger}<button onClick={() => setTriggers((current) => current.filter((tag) => tag !== trigger))} aria-label={`Удалить тег ${trigger}`}><X size={11} /></button></span>)}</div></div>}{!onlineMode && <p className="auth-required-note"><LockKeyhole size={13} />Публикация появится после подключения сервера.</p>}{onlineMode && authRequired && <p className="auth-required-note"><LockKeyhole size={13} />Для публикации нужна авторизация. <a href="/auth/yandex/login">Войти через Яндекс ID</a></p>}<div className="modal-footer"><span><LockKeyhole size={13} />Публикуя, вы соглашаетесь с правилами сообщества</span><button className="button button-primary" onClick={() => void save()} disabled={saving || authRequired || text.trim().length < 8}>{saving ? <LoaderCircle size={15} className="spin" /> : <Sparkles size={15} />}{saving ? 'Публикуем…' : 'Опубликовать'}<ArrowRight size={14} /></button></div></ModalFrame>;
+  return <ModalFrame onClose={onClose} className="add-modal"><div className="modal-header"><span className="modal-orbit-icon"><Plus size={17} /></span><div><span className="section-kicker">{initialJoke ? 'АВТОРСКАЯ ПУБЛИКАЦИЯ' : 'ПОПОЛНИТЬ ГАЛАКТИКУ'}</span><h2>{initialJoke ? 'Редактировать шутку' : 'Поделитесь смешным'}</h2></div><button className="modal-close-inline" onClick={onClose} aria-label="Закрыть"><X size={17} /></button></div><p className="modal-intro">{initialJoke ? 'Обновите текст, тему и настройки публикации.' : 'Одна хорошая шутка — уже своя маленькая звезда.'}</p><label className="field-label" htmlFor="joke-text">Текст шутки</label><textarea id="joke-text" className="modal-textarea" value={text} onChange={(event) => setText(event.target.value)} placeholder="Запишите шутку целиком — с паузами, если они важны…" maxLength={1400} /><div className="textarea-foot"><button className="ai-analyze-link" onClick={() => void analyze()} disabled={analyzing}>{analyzing ? <LoaderCircle size={14} className="spin" /> : <Wand2 size={14} />}{analyzing ? 'Анализируем…' : 'Подобрать теги и кластер'}</button><span>{text.length} / 1400</span></div><label className="field-label" htmlFor="cluster-select">Кластер</label><div className="select-wrap"><span className="cluster-dot" style={{ background: currentCluster.color }} /><select id="cluster-select" value={clusterSlug} onChange={(event) => setClusterSlug(event.target.value)}>{clusters.map((cluster) => <option value={cluster.slug} key={cluster.slug}>{cluster.name}</option>)}</select><ChevronDown size={15} /></div><div className="cluster-description">{currentCluster.description}</div><label className="adult-flag-option"><input type="checkbox" checked={isAdult} onChange={(event) => setIsAdult(event.target.checked)} /><span><b>18+ · для взрослых</b><small>Не показывать эту шутку пользователям младше 18 лет</small></span></label>{triggers.length > 0 && <div className="draft-trigger-wrap"><span className="field-label">ИИ предложил теги</span><div className="draft-triggers">{triggers.map((trigger) => <span key={trigger}>#{trigger}<button onClick={() => setTriggers((current) => current.filter((tag) => tag !== trigger))} aria-label={`Удалить тег ${trigger}`}><X size={11} /></button></span>)}</div></div>}{!onlineMode && <p className="auth-required-note"><LockKeyhole size={13} />Публикация появится после подключения сервера.</p>}{onlineMode && authRequired && <p className="auth-required-note"><LockKeyhole size={13} />Для публикации нужна авторизация. <a href="/auth/yandex/login">Войти через Яндекс ID</a></p>}<div className="modal-footer"><span><LockKeyhole size={13} />Публикуя, вы соглашаетесь с правилами сообщества</span><button className="button button-primary" onClick={() => void save()} disabled={saving || authRequired || text.trim().length < 8}>{saving ? <LoaderCircle size={15} className="spin" /> : <Sparkles size={15} />}{saving ? (initialJoke ? 'Сохраняем…' : 'Публикуем…') : (initialJoke ? 'Сохранить' : 'Опубликовать')}<ArrowRight size={14} /></button></div></ModalFrame>;
 }
 
 function CreditsModal({ onClose, credits, backendAvailable, authenticated, email, onToast }: { onClose: () => void; credits: number; backendAvailable: boolean; authenticated: boolean; email: string; onToast: (message: string) => void }) {

@@ -1,0 +1,281 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+func newAdultTestServer(t *testing.T) *Server {
+	t.Helper()
+	server, err := New(Config{JWTSecret: "test-secret"})
+	if err != nil {
+		t.Fatalf("New() error = %v", err)
+	}
+	t.Cleanup(server.Close)
+	return server
+}
+
+func adultTestRequest(server *Server, method, path, body string, userID int64) *httptest.ResponseRecorder {
+	request := httptest.NewRequest(method, path, strings.NewReader(body))
+	if userID > 0 {
+		token := server.signToken(User{ID: userID, Role: "user"})
+		request.AddCookie(&http.Cookie{Name: "jg_session", Value: token})
+	}
+	response := httptest.NewRecorder()
+	server.Handler().ServeHTTP(response, request)
+	return response
+}
+
+func TestAgeFromYandexBirthday(t *testing.T) {
+	today := time.Date(2026, time.November, 27, 0, 0, 0, 0, time.UTC)
+	for _, test := range []struct {
+		birthday string
+		wantAge  int
+		wantOK   bool
+	}{
+		{birthday: "2008-11-28", wantAge: 17, wantOK: true},
+		{birthday: "2008-11-27", wantAge: 18, wantOK: true},
+		{birthday: "2027-01-01", wantOK: false},
+		{birthday: "not-a-date", wantOK: false},
+		{birthday: "", wantOK: false},
+	} {
+		gotAge, gotOK := ageFromYandexBirthday(test.birthday, today)
+		if gotAge != test.wantAge || gotOK != test.wantOK {
+			t.Errorf("ageFromYandexBirthday(%q) = (%d, %t), want (%d, %t)", test.birthday, gotAge, gotOK, test.wantAge, test.wantOK)
+		}
+	}
+}
+
+func TestAdultJokesAreHiddenAcrossPublicListSearchAndDetails(t *testing.T) {
+	server := newAdultTestServer(t)
+	server.users[1] = User{ID: 1, Username: "Несовершеннолетний", Role: "user", Age: 17}
+	server.users[2] = User{ID: 2, Username: "Совершеннолетний", Role: "user", Age: 18}
+	cluster := server.clusters["puns"]
+	server.cacheJoke(Joke{ID: "1", Text: "secret adult phrase", Triggers: []string{"secretadult"}, Cluster: cluster, Author: Author{ID: "9", Username: "Автор"}, UserID: 9, IsAdult: true, CreatedAt: time.Now()})
+	server.cacheJoke(Joke{ID: "2", Text: "safe public phrase", Triggers: []string{"safephrase"}, Cluster: cluster, Author: Author{ID: "9", Username: "Автор"}, UserID: 9, CreatedAt: time.Now()})
+
+	for _, test := range []struct {
+		name   string
+		userID int64
+	}{
+		{name: "anonymous"},
+		{name: "minor", userID: 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			list := adultTestRequest(server, http.MethodGet, "/api/jokes?page=1&limit=50", "", test.userID)
+			if list.Code != http.StatusOK {
+				t.Fatalf("list status = %d, want 200", list.Code)
+			}
+			if got := list.Header().Get("Cache-Control"); got != "private, no-store" {
+				t.Fatalf("list Cache-Control = %q, want private, no-store", got)
+			}
+			var payload struct {
+				Jokes []Joke `json:"jokes"`
+			}
+			if err := json.Unmarshal(list.Body.Bytes(), &payload); err != nil {
+				t.Fatalf("decode list: %v", err)
+			}
+			if len(payload.Jokes) != 1 || payload.Jokes[0].ID != "2" {
+				t.Fatalf("public list exposed adult joke: %#v", payload.Jokes)
+			}
+
+			search := adultTestRequest(server, http.MethodGet, "/api/search?q=secretadult&mode=text", "", test.userID)
+			if search.Code != http.StatusOK {
+				t.Fatalf("search status = %d, want 200", search.Code)
+			}
+			var result SearchResponse
+			if err := json.Unmarshal(search.Body.Bytes(), &result); err != nil {
+				t.Fatalf("decode search: %v", err)
+			}
+			if len(result.Results) != 0 {
+				t.Fatalf("search exposed adult jokes: %#v", result.Results)
+			}
+
+			detail := adultTestRequest(server, http.MethodGet, "/api/jokes/1", "", test.userID)
+			if detail.Code != http.StatusNotFound {
+				t.Fatalf("adult joke detail status = %d, want 404", detail.Code)
+			}
+			edit := adultTestRequest(server, http.MethodPatch, "/api/jokes/1", `{"is_adult":false}`, test.userID)
+			wantEditStatus := http.StatusNotFound
+			if test.userID == 0 {
+				wantEditStatus = http.StatusUnauthorized
+			}
+			if edit.Code != wantEditStatus {
+				t.Fatalf("edit of adult joke status = %d, want %d", edit.Code, wantEditStatus)
+			}
+			ssr := adultTestRequest(server, http.MethodGet, "/joke/1", "", test.userID)
+			if ssr.Code != http.StatusNotFound {
+				t.Fatalf("adult SSR detail status = %d, want 404", ssr.Code)
+			}
+		})
+	}
+
+	adultList := adultTestRequest(server, http.MethodGet, "/api/map/jokes?page=1&limit=50", "", 2)
+	var adultPayload struct {
+		Jokes []Joke `json:"jokes"`
+	}
+	if err := json.Unmarshal(adultList.Body.Bytes(), &adultPayload); err != nil {
+		t.Fatalf("decode adult list: %v", err)
+	}
+	if len(adultPayload.Jokes) != 2 {
+		t.Fatalf("adult list has %d jokes, want 2", len(adultPayload.Jokes))
+	}
+	adultDetail := adultTestRequest(server, http.MethodGet, "/api/jokes/1", "", 2)
+	if adultDetail.Code != http.StatusOK {
+		t.Fatalf("adult detail status = %d, want 200", adultDetail.Code)
+	}
+	adultSearch := adultTestRequest(server, http.MethodGet, "/api/search?q=secretadult&mode=text", "", 2)
+	if !strings.Contains(adultSearch.Body.String(), "secret adult phrase") {
+		t.Fatal("adult search did not include adult content for a verified adult")
+	}
+	adultSuggestion := adultTestRequest(server, http.MethodPost, "/api/standup/suggest-jokes", `{"story":"Secret adult story has several words."}`, 2)
+	if adultSuggestion.Code != http.StatusOK || !strings.Contains(adultSuggestion.Body.String(), "secret adult phrase") {
+		t.Fatalf("adult standup suggestions status = %d or adult joke missing: %s", adultSuggestion.Code, adultSuggestion.Body.String())
+	}
+	minorSuggestion := adultTestRequest(server, http.MethodPost, "/api/standup/suggest-jokes", `{"story":"Secret adult story has several words."}`, 1)
+	if minorSuggestion.Code != http.StatusOK || strings.Contains(minorSuggestion.Body.String(), "secret adult phrase") {
+		t.Fatalf("underage standup suggestions exposed adult content: status=%d body=%s", minorSuggestion.Code, minorSuggestion.Body.String())
+	}
+}
+
+func TestAdultContentIsFilteredFromMapCollectionsAndSEO(t *testing.T) {
+	server := newAdultTestServer(t)
+	server.users[1] = User{ID: 1, Username: "Несовершеннолетний", Role: "user", Age: 17}
+	server.users[2] = User{ID: 2, Username: "Совершеннолетний", Role: "user", Age: 18}
+	server.users[9] = User{ID: 9, Username: "Автор", Role: "user"}
+	cluster := server.clusters["puns"]
+	server.cacheJoke(Joke{ID: "1", Text: "private adult collection phrase", Triggers: []string{"adultonlytag"}, Cluster: cluster, Author: Author{ID: "9", Username: "Автор"}, UserID: 9, IsAdult: true, CreatedAt: time.Now()})
+	server.cacheJoke(Joke{ID: "2", Text: "safe collection phrase", Triggers: []string{"safecollection"}, Cluster: cluster, Author: Author{ID: "9", Username: "Автор"}, UserID: 9, CreatedAt: time.Now()})
+
+	for _, test := range []struct {
+		name   string
+		userID int64
+	}{
+		{name: "anonymous"},
+		{name: "minor", userID: 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			mapResponse := adultTestRequest(server, http.MethodGet, "/api/map/jokes?page=1&limit=50", "", test.userID)
+			var mapPayload struct {
+				Jokes []Joke `json:"jokes"`
+			}
+			if err := json.Unmarshal(mapResponse.Body.Bytes(), &mapPayload); err != nil {
+				t.Fatalf("decode map response: %v", err)
+			}
+			if len(mapPayload.Jokes) != 1 || mapPayload.Jokes[0].ID != "2" {
+				t.Fatalf("map exposed adult content: %#v", mapPayload.Jokes)
+			}
+
+			triggers := adultTestRequest(server, http.MethodGet, "/api/triggers", "", test.userID)
+			if strings.Contains(triggers.Body.String(), "adultonlytag") {
+				t.Fatalf("popular triggers exposed adult-only tag: %s", triggers.Body.String())
+			}
+			for _, path := range []string{"/cluster/puns", "/tag/adultonlytag", "/user/9"} {
+				response := adultTestRequest(server, http.MethodGet, path, "", test.userID)
+				if response.Code != http.StatusOK {
+					t.Fatalf("GET %s status = %d, want 200", path, response.Code)
+				}
+				if got := response.Header().Get("Cache-Control"); got != "private, no-store" {
+					t.Errorf("GET %s Cache-Control = %q, want private, no-store", path, got)
+				}
+				if strings.Contains(response.Body.String(), "private adult collection phrase") {
+					t.Errorf("GET %s exposed adult content in SSR HTML", path)
+				}
+			}
+		})
+	}
+
+	adultMap := adultTestRequest(server, http.MethodGet, "/api/map/jokes?page=1&limit=50", "", 2)
+	if !strings.Contains(adultMap.Body.String(), "private adult collection phrase") {
+		t.Fatal("adult map response did not include adult content for a verified adult")
+	}
+	for _, path := range []string{"/cluster/puns", "/tag/adultonlytag", "/user/9"} {
+		response := adultTestRequest(server, http.MethodGet, path, "", 2)
+		if !strings.Contains(response.Body.String(), "private adult collection phrase") {
+			t.Errorf("adult GET %s did not include adult content", path)
+		}
+	}
+
+	sitemap := adultTestRequest(server, http.MethodGet, "/sitemap.xml", "", 2)
+	if strings.Contains(sitemap.Body.String(), "/joke/1") || strings.Contains(sitemap.Body.String(), "/tag/adultonlytag") {
+		t.Fatalf("sitemap included adult-only joke or tag: %s", sitemap.Body.String())
+	}
+}
+
+func TestYandexUserAgeIsStoredAndRetainedWhenBirthdayIsUnavailable(t *testing.T) {
+	server := newAdultTestServer(t)
+	age := 17
+	user, err := server.upsertYandexUser(context.Background(), "yandex-1", "test@example.com", "Tester", "", &age)
+	if err != nil {
+		t.Fatalf("upsertYandexUser() error = %v", err)
+	}
+	if user.Age != age {
+		t.Fatalf("stored age = %d, want %d", user.Age, age)
+	}
+	updated, err := server.upsertYandexUser(context.Background(), "yandex-1", "test@example.com", "Tester", "", nil)
+	if err != nil {
+		t.Fatalf("upsertYandexUser() without birthday error = %v", err)
+	}
+	if updated.Age != age {
+		t.Fatalf("age after missing birthday = %d, want retained value %d", updated.Age, age)
+	}
+	response := adultTestRequest(server, http.MethodGet, "/api/me", "", updated.ID)
+	var payload struct {
+		User User `json:"user"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("decode current user: %v", err)
+	}
+	if payload.User.Age != age {
+		t.Fatalf("/api/me age = %d, want %d", payload.User.Age, age)
+	}
+}
+
+func TestCreateAndEditJokesSupportAdultFlagWithOwnerAuthorization(t *testing.T) {
+	server := newAdultTestServer(t)
+	server.users[1] = User{ID: 1, Username: "Автор", Role: "user", Age: 18}
+	server.users[2] = User{ID: 2, Username: "Другой", Role: "user", Age: 18}
+	server.users[3] = User{ID: 3, Username: "Редактор", Role: "admin", Age: 18}
+
+	created := adultTestRequest(server, http.MethodPost, "/api/jokes", `{"text":"An original joke here","cluster":"puns","triggers":["original"],"is_adult":true}`, 1)
+	if created.Code != http.StatusCreated {
+		t.Fatalf("create status = %d, want 201: %s", created.Code, created.Body.String())
+	}
+	var createdJoke Joke
+	if err := json.Unmarshal(created.Body.Bytes(), &createdJoke); err != nil {
+		t.Fatalf("decode created joke: %v", err)
+	}
+	if !createdJoke.IsAdult {
+		t.Fatal("created joke lost its 18+ flag")
+	}
+
+	server.cacheJoke(Joke{ID: "100", Text: "A joke that belongs to the author", Triggers: []string{"owner"}, Cluster: server.clusters["puns"], Author: Author{ID: "1", Username: "Автор"}, UserID: 1})
+	unauthorized := adultTestRequest(server, http.MethodPatch, "/api/jokes/100", `{"is_adult":true}`, 2)
+	if unauthorized.Code != http.StatusForbidden {
+		t.Fatalf("non-owner edit status = %d, want 403", unauthorized.Code)
+	}
+	if joke, _ := server.getJoke(context.Background(), 100); joke.IsAdult {
+		t.Fatal("non-owner changed the 18+ flag")
+	}
+
+	updated := adultTestRequest(server, http.MethodPatch, "/api/jokes/100", `{"text":"Updated own joke text","cluster":"puns","triggers":["edited"],"is_adult":true}`, 1)
+	if updated.Code != http.StatusOK {
+		t.Fatalf("owner edit status = %d, want 200: %s", updated.Code, updated.Body.String())
+	}
+	if joke, _ := server.getJoke(context.Background(), 100); !joke.IsAdult || joke.Text != "Updated own joke text" || len(joke.Triggers) != 1 || joke.Triggers[0] != "edited" {
+		t.Fatalf("owner edit was not persisted correctly: %#v", joke)
+	}
+
+	admin := adultTestRequest(server, http.MethodPatch, "/api/admin/jokes/100", `{"is_adult":false}`, 3)
+	if admin.Code != http.StatusOK {
+		t.Fatalf("admin update status = %d, want 200: %s", admin.Code, admin.Body.String())
+	}
+	if joke, _ := server.getJoke(context.Background(), 100); joke.IsAdult {
+		t.Fatal("admin could not clear the 18+ flag")
+	}
+}

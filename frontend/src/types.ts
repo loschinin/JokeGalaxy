@@ -18,6 +18,7 @@ export interface Author {
   createdAt?: string;
   jokesCount?: number;
   totalLikes?: number;
+  age?: number;
 }
 
 export interface Joke {
@@ -35,6 +36,7 @@ export interface Joke {
   liked?: boolean;
   favorited?: boolean;
   isDuplicate?: boolean;
+  isAdult?: boolean;
   relevance?: number;
 }
 

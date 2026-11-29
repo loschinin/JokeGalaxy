@@ -11,9 +11,11 @@ CREATE TABLE IF NOT EXISTS users (
     role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'admin')),
     standup_credits INTEGER NOT NULL DEFAULT 50 CHECK (standup_credits >= 0),
     onboarding_completed BOOLEAN NOT NULL DEFAULT FALSE,
+    age SMALLINT CHECK (age BETWEEN 0 AND 130),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 ALTER TABLE users ALTER COLUMN username SET DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS age SMALLINT CHECK (age BETWEEN 0 AND 130);
 
 CREATE TABLE IF NOT EXISTS clusters (
     id BIGSERIAL PRIMARY KEY,
@@ -38,12 +40,14 @@ CREATE TABLE IF NOT EXISTS jokes (
     likes_count INTEGER NOT NULL DEFAULT 0 CHECK (likes_count >= 0),
     favorites_count INTEGER NOT NULL DEFAULT 0 CHECK (favorites_count >= 0),
     is_duplicate BOOLEAN NOT NULL DEFAULT FALSE,
+    is_adult BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CHECK (embedding IS NULL OR octet_length(embedding) = 1024)
 );
 
 -- Existing rows are version 0 so the application can re-embed them with cluster-aware text.
 ALTER TABLE jokes ADD COLUMN IF NOT EXISTS embedding_version SMALLINT NOT NULL DEFAULT 0;
+ALTER TABLE jokes ADD COLUMN IF NOT EXISTS is_adult BOOLEAN NOT NULL DEFAULT FALSE;
 
 CREATE INDEX IF NOT EXISTS jokes_cluster_created_idx ON jokes(cluster, created_at DESC);
 CREATE INDEX IF NOT EXISTS jokes_user_created_idx ON jokes(user_id, created_at DESC);

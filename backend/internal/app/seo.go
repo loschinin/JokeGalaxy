@@ -62,17 +62,20 @@ func (s *Server) renderSEO(w http.ResponseWriter, title, description, path strin
 	}
 	data := seoPageData{Title: title, Description: description, Canonical: s.cfg.SiteURL + path, Content: body, Styles: styles, Scripts: scripts, JSONLD: structured}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "private, no-store")
 	w.Header().Set("X-Robots-Tag", "index, follow")
 	_ = seoPageTemplate.Execute(w, data)
 }
 
 func (s *Server) handleSSRJoke(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
 	id := parseID(r.PathValue("id"))
+	allowAdult := s.canViewAdultJokes(r)
 	joke, ok := s.getJoke(r.Context(), id)
-	if !ok { http.NotFound(w, r); return }
+	if !ok || !canViewJoke(joke, allowAdult) { http.NotFound(w, r); return }
 	vector := vectorFromBytes(joke.Embedding)
 	if vector == nil { s.mu.RLock(); vector = append([]float32(nil), s.vectors[id]...); s.mu.RUnlock() }
-	similar := s.nearestJokes(vector, 4, joke.ID)
+	similar := s.nearestJokesWithAdult(vector, 4, joke.ID, allowAdult)
 	var body strings.Builder
 	_ = jokeSSRContent.Execute(&body, struct { Joke Joke; Similar []Joke }{joke, similar})
 	title := joke.Text
@@ -92,7 +95,7 @@ func (s *Server) handleSSRCluster(w http.ResponseWriter, r *http.Request) {
 	for _, candidate := range s.clusterList() { if candidate.Slug == slug { cluster = candidate; break } }
 	if cluster.Slug == "" { http.NotFound(w, r); return }
 	page := queryPage(r)
-	items, hasMore := s.listJokes(r.Context(), page, 20, slug, "", "", "newest", false, 0, false, maxPublicJokePageLimit)
+	items, hasMore := s.listJokesWithAdult(r.Context(), page, 20, slug, "", "", "newest", false, 0, false, maxPublicJokePageLimit, s.canViewAdultJokes(r))
 	next, previous := 0, 0
 	if hasMore { next = page + 1 }
 	if page > 1 { previous = page - 1 }
@@ -107,7 +110,7 @@ func (s *Server) handleSSRTag(w http.ResponseWriter, r *http.Request) {
 	tag := r.PathValue("tag")
 	if strings.TrimSpace(tag) == "" { http.NotFound(w, r); return }
 	page := queryPage(r)
-	items, hasMore := s.listJokes(r.Context(), page, 20, "", tag, "", "newest", false, 0, false, maxPublicJokePageLimit)
+	items, hasMore := s.listJokesWithAdult(r.Context(), page, 20, "", tag, "", "newest", false, 0, false, maxPublicJokePageLimit, s.canViewAdultJokes(r))
 	next, previous := 0, 0
 	if hasMore { next = page + 1 }; if page > 1 { previous = page - 1 }
 	description := "Русские шутки по смысловому тегу «" + tag + "». Найдите каламбуры, истории и наблюдения на эту тему."
@@ -122,7 +125,7 @@ func (s *Server) handleSSRUser(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	user, ok := s.getPublicUser(r.Context(), id)
 	if !ok { http.NotFound(w, r); return }
-	items, _ := s.listJokes(r.Context(), 1, 100, "", "", id, "newest", false, 0, false, maxPublicJokePageLimit)
+	items, _ := s.listJokesWithAdult(r.Context(), 1, 100, "", "", id, "newest", false, 0, false, maxPublicJokePageLimit, s.canViewAdultJokes(r))
 	likes := 0
 	for _, joke := range items { likes += joke.LikesCount }
 	joined := russianMonth(user.CreatedAt)
@@ -138,7 +141,7 @@ func (s *Server) handleSSRUser(w http.ResponseWriter, r *http.Request) {
 func (s *Server) getPublicUser(ctx context.Context, rawID string) (User, bool) {
 	if s.db != nil {
 		var user User
-		err := s.db.QueryRowContext(ctx, `SELECT id,COALESCE(yandex_id,''),email,username,avatar_url,bio,role,standup_credits,onboarding_completed,created_at FROM users WHERE id::text=$1`, rawID).Scan(&user.ID,&user.YandexID,&user.Email,&user.Username,&user.AvatarURL,&user.Bio,&user.Role,&user.StandupCredits,&user.OnboardingCompleted,&user.CreatedAt)
+		err := s.db.QueryRowContext(ctx, `SELECT id,COALESCE(yandex_id,''),email,username,avatar_url,bio,role,standup_credits,onboarding_completed,COALESCE(age,0),created_at FROM users WHERE id::text=$1`, rawID).Scan(&user.ID,&user.YandexID,&user.Email,&user.Username,&user.AvatarURL,&user.Bio,&user.Role,&user.StandupCredits,&user.OnboardingCompleted,&user.Age,&user.CreatedAt)
 		if err == nil { return user, true }
 		return User{}, false
 	}
@@ -165,13 +168,13 @@ func (s *Server) handleSitemap(w http.ResponseWriter, r *http.Request) {
 	add("/", time.Now().UTC().Format("2006-01-02"))
 	for _, cluster := range s.clusterList() { add("/cluster/"+url.PathEscape(cluster.Slug), "") }
 	if s.db != nil {
-		rows, err := s.db.QueryContext(r.Context(), `SELECT id,created_at FROM jokes ORDER BY id`)
+		rows, err := s.db.QueryContext(r.Context(), `SELECT id,created_at FROM jokes WHERE is_adult=FALSE ORDER BY id`)
 		if err == nil { for rows.Next() { var id int64; var created time.Time; if rows.Scan(&id,&created) == nil { add("/joke/"+strconv.FormatInt(id,10), created.UTC().Format("2006-01-02")) } }; rows.Close() }
 		userRows, err := s.db.QueryContext(r.Context(), `SELECT id,created_at FROM users ORDER BY id`)
 		if err == nil { for userRows.Next() { var id int64; var created time.Time; if userRows.Scan(&id,&created) == nil { add("/user/"+strconv.FormatInt(id,10), created.UTC().Format("2006-01-02")) } }; userRows.Close() }
 	} else {
 		s.mu.RLock()
-		for id, joke := range s.jokes { add("/joke/"+strconv.FormatInt(id,10), joke.CreatedAt.UTC().Format("2006-01-02")) }
+		for id, joke := range s.jokes { if !joke.IsAdult { add("/joke/"+strconv.FormatInt(id,10), joke.CreatedAt.UTC().Format("2006-01-02")) } }
 		for id, user := range s.users { add("/user/"+strconv.FormatInt(id,10), user.CreatedAt.UTC().Format("2006-01-02")) }
 		s.mu.RUnlock()
 	}
@@ -185,7 +188,7 @@ func (s *Server) handleSitemap(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) popularTagList(limit int) []string {
 	counts := map[string]int{}
-	s.mu.RLock(); for _, joke := range s.jokes { for _, tag := range joke.Triggers { counts[tag]++ } }; s.mu.RUnlock()
+	s.mu.RLock(); for _, joke := range s.jokes { if joke.IsAdult { continue }; for _, tag := range joke.Triggers { counts[tag]++ } }; s.mu.RUnlock()
 	tags := make([]string, 0, len(counts)); for tag := range counts { tags = append(tags, tag) }
 	// A modest deterministic cap prevents a pathological tag list in the sitemap.
 	if len(tags) > limit { tags = tags[:limit] }

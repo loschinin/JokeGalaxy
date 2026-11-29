@@ -223,7 +223,7 @@ func (s *Server) importJoke(ctx context.Context, user User, text string, trigger
 	joke := Joke{Text: text, Triggers: triggers, Cluster: cluster, Author: Author{ID: strconv.FormatInt(user.ID, 10), Username: user.Username, AvatarURL: user.AvatarURL}, UserID: user.ID, CreatedAt: time.Now(), PosX: position[0], PosY: position[1], PosZ: position[2], Embedding: embedding, EmbeddingVersion: embeddingTextVersion, IsDuplicate: duplicate}
 	if s.db != nil {
 		var id int64
-		if err := s.db.QueryRowContext(ctx, `INSERT INTO jokes (user_id,text,triggers,cluster,pos_x,pos_y,pos_z,embedding,embedding_version,is_duplicate) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id,created_at`, user.ID, text, triggers, cluster.Slug, position[0], position[1], position[2], joke.Embedding, joke.EmbeddingVersion, duplicate).Scan(&id, &joke.CreatedAt); err != nil { return Joke{}, err }
+		if err := s.db.QueryRowContext(ctx, `INSERT INTO jokes (user_id,text,triggers,cluster,pos_x,pos_y,pos_z,embedding,embedding_version,is_duplicate,is_adult) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,FALSE) RETURNING id,created_at`, user.ID, text, triggers, cluster.Slug, position[0], position[1], position[2], joke.Embedding, joke.EmbeddingVersion, duplicate).Scan(&id, &joke.CreatedAt); err != nil { return Joke{}, err }
 		joke.ID = strconv.FormatInt(id, 10)
 	} else { joke.ID = strconv.FormatInt(s.newJokeID(), 10) }
 	return joke, nil
