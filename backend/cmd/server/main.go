@@ -16,7 +16,8 @@ func main() {
 
 	port := os.Getenv("PORT")
 	if port == "" { port = "8080" }
-	address := ":" + port
+	address := os.Getenv("LISTEN_ADDR")
+	if address == "" { address = ":" + port }
 	log.Printf("JokeGalaxy backend listening on %s", address)
 	httpServer := &http.Server{
 		Addr: address,

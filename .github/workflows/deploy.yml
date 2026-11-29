@@ -1,0 +1,260 @@
+name: JokeGalaxy CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: jokegalaxy-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build Linux backend and frontend
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache: true
+          cache-dependency-path: backend/go.sum
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Build frontend
+        working-directory: frontend
+        run: npm run build
+
+      - name: Run Go tests
+        working-directory: backend
+        run: go test ./...
+
+      - name: Build static Linux amd64 backend and package deploy files
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p deploy-bundle/migrations
+          (
+            cd backend
+            CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
+              go build -trimpath -ldflags='-s -w' \
+              -o ../deploy-bundle/jokegalaxy ./cmd/server
+          )
+          install -m 0644 backend/migrations/001_init.sql deploy-bundle/migrations/001_init.sql
+          tar -C frontend/dist -czf deploy-bundle/frontend-dist.tar.gz .
+
+      - name: Upload deploy bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: jokegalaxy-${{ github.sha }}
+          path: deploy-bundle/
+          if-no-files-found: error
+          retention-days: 1
+
+  deploy:
+    name: Deploy to production VPS
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Download deploy bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: jokegalaxy-${{ github.sha }}
+          path: deploy-bundle
+
+      - name: Prepare production environment file
+        env:
+          SITE_URL: ${{ secrets.SITE_URL }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          JWT_SECRET: ${{ secrets.JWT_SECRET }}
+          YANDEX_CLIENT_ID: ${{ secrets.YANDEX_CLIENT_ID }}
+          YANDEX_CLIENT_SECRET: ${{ secrets.YANDEX_CLIENT_SECRET }}
+          YANDEX_FOLDER_ID: ${{ secrets.YANDEX_FOLDER_ID }}
+          YANDEX_API_KEY: ${{ secrets.YANDEX_API_KEY }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          YOOKASSA_SHOP_ID: ${{ secrets.YOOKASSA_SHOP_ID }}
+          YOOKASSA_SECRET_KEY: ${{ secrets.YOOKASSA_SECRET_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          required = ("SITE_URL", "DATABASE_URL", "JWT_SECRET")
+          missing = [name for name in required if not os.environ.get(name)]
+          if missing:
+              raise SystemExit("Missing required GitHub Secrets: " + ", ".join(missing))
+          if not os.environ["SITE_URL"].lower().startswith("https://"):
+              raise SystemExit("SITE_URL must start with https:// in production")
+          if len(os.environ["JWT_SECRET"].encode("utf-8")) < 32:
+              raise SystemExit("JWT_SECRET must be at least 32 bytes")
+
+          def quote_systemd(value: str) -> str:
+              if any(ord(char) < 32 for char in value):
+                  raise SystemExit("Environment values must not contain control characters")
+              return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+          names = (
+              "SITE_URL",
+              "DATABASE_URL",
+              "JWT_SECRET",
+              "YANDEX_CLIENT_ID",
+              "YANDEX_CLIENT_SECRET",
+              "YANDEX_FOLDER_ID",
+              "YANDEX_API_KEY",
+              "DEEPSEEK_API_KEY",
+              "YOOKASSA_SHOP_ID",
+              "YOOKASSA_SECRET_KEY",
+          )
+          lines = []
+          for name in names:
+              value = os.environ.get(name, "")
+              if value or name in required:
+                  lines.append(f"{name}={quote_systemd(value)}")
+
+          env_file = Path(os.environ["RUNNER_TEMP"]) / "jokegalaxy.env"
+          env_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+          env_file.chmod(0o600)
+          print("Production EnvironmentFile prepared; secret values are not logged.")
+          PY
+
+      - name: Configure SSH
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_SSH_KNOWN_HOSTS: ${{ secrets.VPS_SSH_KNOWN_HOSTS }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          install -m 0700 -d "$HOME/.ssh"
+          printf '%s\n' "$VPS_SSH_KEY" > "$HOME/.ssh/jokegalaxy_deploy_key"
+          chmod 0600 "$HOME/.ssh/jokegalaxy_deploy_key"
+          printf '%s\n' "$VPS_SSH_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 0600 "$HOME/.ssh/known_hosts"
+          ssh-keygen -y -f "$HOME/.ssh/jokegalaxy_deploy_key" >/dev/null
+
+      - name: Upload and atomically activate release
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          DEPLOY_RELEASE: ${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          target="${VPS_USER}@${VPS_HOST}"
+          ssh_opts=(
+            -i "$HOME/.ssh/jokegalaxy_deploy_key"
+            -o BatchMode=yes
+            -o IdentitiesOnly=yes
+            -o StrictHostKeyChecking=yes
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts"
+          )
+
+          ssh "${ssh_opts[@]}" "$target" \
+            'install -d -m 0755 /root/jokegalaxy/backend/migrations /root/jokegalaxy/frontend/releases'
+
+          scp -p "${ssh_opts[@]}" deploy-bundle/jokegalaxy \
+            "$target:/root/jokegalaxy/backend/jokegalaxy.new"
+          scp -p "${ssh_opts[@]}" deploy-bundle/migrations/001_init.sql \
+            "$target:/root/jokegalaxy/backend/migrations/001_init.sql.new"
+          scp -p "${ssh_opts[@]}" deploy-bundle/frontend-dist.tar.gz \
+            "$target:/root/jokegalaxy/frontend/dist-${DEPLOY_RELEASE}.tar.gz.new"
+          scp -p "${ssh_opts[@]}" "$RUNNER_TEMP/jokegalaxy.env" \
+            "$target:/root/jokegalaxy/.env.new"
+
+          ssh "${ssh_opts[@]}" "$target" "bash -s -- '${DEPLOY_RELEASE}'" <<'REMOTE'
+          set -euo pipefail
+          release_id="${1:?missing deployment release id}"
+          case "$release_id" in
+            (*[!a-zA-Z0-9-]*|'') echo "Invalid release id" >&2; exit 2 ;;
+          esac
+
+          root=/root/jokegalaxy
+          binary_new="$root/backend/jokegalaxy.new"
+          migration_new="$root/backend/migrations/001_init.sql.new"
+          env_new="$root/.env.new"
+          archive_new="$root/frontend/dist-${release_id}.tar.gz.new"
+          release_dir="$root/frontend/releases/${release_id}"
+          dist_link="$root/frontend/dist"
+          dist_link_new="$root/frontend/dist.new"
+
+          test -s "$binary_new"
+          test -s "$migration_new"
+          test -s "$env_new"
+          test -s "$archive_new"
+
+          rm -rf -- "$release_dir"
+          mkdir -p "$release_dir"
+          tar -xzf "$archive_new" -C "$release_dir"
+          test -s "$release_dir/index.html"
+
+          chmod 0755 "$binary_new"
+          mv -f "$migration_new" "$root/backend/migrations/001_init.sql"
+          chmod 0644 "$root/backend/migrations/001_init.sql"
+          chmod 0600 "$env_new"
+          mv -f "$env_new" "$root/.env"
+          mv -f "$binary_new" "$root/backend/jokegalaxy"
+
+          if [ -d "$dist_link" ] && [ ! -L "$dist_link" ]; then
+            mv "$dist_link" "$root/frontend/releases/previous-dist-${release_id}"
+          fi
+          if [ -e "$dist_link_new" ] || [ -L "$dist_link_new" ]; then
+            rm -rf -- "$dist_link_new"
+          fi
+          ln -s "$release_dir" "$dist_link_new"
+          mv -Tf "$dist_link_new" "$dist_link"
+          rm -f -- "$archive_new"
+
+          if ! systemctl restart jokegalaxy-backend; then
+            journalctl -u jokegalaxy-backend.service -n 80 --no-pager || true
+            exit 1
+          fi
+
+          ready=0
+          for attempt in $(seq 1 30); do
+            if systemctl is-active --quiet jokegalaxy-backend; then
+              response="$(curl --fail --silent --max-time 5 http://127.0.0.1:8083/healthz 2>/dev/null || true)"
+              if printf '%s' "$response" | grep -q '"database":true'; then
+                ready=1
+                break
+              fi
+            fi
+            sleep 2
+          done
+
+          if [ "$ready" -ne 1 ]; then
+            systemctl status jokegalaxy-backend.service --no-pager || true
+            journalctl -u jokegalaxy-backend.service -n 80 --no-pager || true
+            echo "JokeGalaxy did not become healthy on 127.0.0.1:8083" >&2
+            exit 1
+          fi
+          curl --fail --silent --show-error --max-time 5 http://127.0.0.1:8083/ >/dev/null
+          echo "JokeGalaxy is active and healthy on 127.0.0.1:8083."
+          REMOTE
+
+      - name: Remove sensitive runner files
+        if: always()
+        shell: bash
+        run: |
+          rm -f "$RUNNER_TEMP/jokegalaxy.env" "$HOME/.ssh/jokegalaxy_deploy_key"

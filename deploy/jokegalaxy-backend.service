@@ -1,0 +1,27 @@
+[Unit]
+Description=JokeGalaxy backend API and frontend server
+Wants=network-online.target postgresql.service
+After=network-online.target postgresql.service
+
+[Service]
+Type=simple
+User=root
+Group=root
+WorkingDirectory=/root/jokegalaxy/backend
+EnvironmentFile=/root/jokegalaxy/.env
+Environment=APP_ENV=production
+Environment=PORT=8083
+Environment=LISTEN_ADDR=127.0.0.1:8083
+Environment=FRONTEND_DIST=/root/jokegalaxy/frontend/dist
+ExecStart=/root/jokegalaxy/backend/jokegalaxy
+Restart=on-failure
+RestartSec=3
+TimeoutStartSec=120
+TimeoutStopSec=30
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target
