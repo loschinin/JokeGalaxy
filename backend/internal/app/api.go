@@ -18,15 +18,14 @@ func (s *Server) handleClusters(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleListJokes(w http.ResponseWriter, r *http.Request) {
-	s.handleJokesList(w, r, false, defaultJokePageLimit, maxPublicJokePageLimit)
+	s.handleJokesList(w, r, defaultJokePageLimit, maxPublicJokePageLimit)
 }
 
 func (s *Server) handleListMapJokes(w http.ResponseWriter, r *http.Request) {
-	// The map includes records marked as duplicates; the public feed still hides them.
-	s.handleJokesList(w, r, true, defaultMapJokePageLimit, maxMapJokePageLimit)
+	s.handleJokesList(w, r, defaultMapJokePageLimit, maxMapJokePageLimit)
 }
 
-func (s *Server) handleJokesList(w http.ResponseWriter, r *http.Request, includeDuplicates bool, defaultLimit, maxLimit int) {
+func (s *Server) handleJokesList(w http.ResponseWriter, r *http.Request, defaultLimit, maxLimit int) {
 	w.Header().Set("Cache-Control", "private, no-store")
 	query := r.URL.Query()
 	page, _ := strconv.Atoi(query.Get("page"))
@@ -39,7 +38,7 @@ func (s *Server) handleJokesList(w http.ResponseWriter, r *http.Request, include
 	viewer, authenticated := s.userFromRequest(r)
 	userID, allowAdult := int64(0), true
 	if authenticated { userID, allowAdult = viewer.ID, viewer.canViewAdultJokes() }
-	items, hasMore := s.listJokesWithAdult(r.Context(), page, limit, cluster, trigger, author, query.Get("sort"), favoritesOnly, userID, includeDuplicates, maxLimit, allowAdult)
+	items, hasMore := s.listJokesWithAdult(r.Context(), page, limit, cluster, trigger, author, query.Get("sort"), favoritesOnly, userID, maxLimit, allowAdult)
 	s.populateJokeRelations(r.Context(), items, userID)
 	writeJSON(w, http.StatusOK, map[string]any{"jokes": items, "has_more": hasMore, "page": maxInt(page, 1)})
 }
@@ -214,6 +213,13 @@ func (s *Server) handleCreateJoke(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &input) { return }
 	input.Text = strings.TrimSpace(input.Text)
 	if len([]rune(input.Text)) < 8 || len([]rune(input.Text)) > 1400 { writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Текст шутки должен содержать от 8 до 1400 символов."}); return }
+	if exists, err := s.exactJokeTextExists(r.Context(), input.Text, 0); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Не удалось проверить точное совпадение текста."})
+		return
+	} else if exists {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "Шутка с точно таким текстом уже есть. Похожие, но отличающиеся тексты можно публиковать."})
+		return
+	}
 	if len(input.Triggers) == 0 { analysis := s.analyze(r.Context(), input.Text); input.Triggers = analysis.Triggers; if input.Cluster == "" { input.Cluster = analysis.Cluster } }
 	input.Triggers = sanitizeTriggers(input.Triggers)
 	cluster, exists := s.clusters[input.Cluster]
@@ -225,11 +231,10 @@ func (s *Server) handleCreateJoke(w http.ResponseWriter, r *http.Request) {
 	if embedding == nil { vector = nil }
 	position := [3]float64{}
 	if embedding != nil { position = s.placeCoordinates(vector) }
-	duplicate := s.isNearDuplicate(input.Text, vector)
-	joke := Joke{Text: input.Text, Triggers: input.Triggers, Cluster: cluster, Author: Author{ID: strconv.FormatInt(user.ID, 10), Username: user.Username, AvatarURL: user.AvatarURL, Bio: user.Bio}, CreatedAt: time.Now(), PosX: position[0], PosY: position[1], PosZ: position[2], LikesCount: 0, FavoritesCount: 0, IsDuplicate: duplicate, IsAdult: input.IsAdult, Embedding: embedding, EmbeddingVersion: embeddingTextVersion, UserID: user.ID}
+	joke := Joke{Text: input.Text, Triggers: input.Triggers, Cluster: cluster, Author: Author{ID: strconv.FormatInt(user.ID, 10), Username: user.Username, AvatarURL: user.AvatarURL, Bio: user.Bio}, CreatedAt: time.Now(), PosX: position[0], PosY: position[1], PosZ: position[2], LikesCount: 0, FavoritesCount: 0, IsAdult: input.IsAdult, Embedding: embedding, EmbeddingVersion: embeddingTextVersion, UserID: user.ID}
 	if s.db != nil {
 		var id int64
-		err := s.db.QueryRowContext(r.Context(), `INSERT INTO jokes (user_id,text,triggers,cluster,pos_x,pos_y,pos_z,embedding,embedding_version,is_duplicate,is_adult) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id,created_at`, user.ID, joke.Text, joke.Triggers, cluster.Slug, joke.PosX, joke.PosY, joke.PosZ, joke.Embedding, joke.EmbeddingVersion, duplicate, joke.IsAdult).Scan(&id, &joke.CreatedAt)
+		err := s.db.QueryRowContext(r.Context(), `INSERT INTO jokes (user_id,text,triggers,cluster,pos_x,pos_y,pos_z,embedding,embedding_version,is_adult) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id,created_at`, user.ID, joke.Text, joke.Triggers, cluster.Slug, joke.PosX, joke.PosY, joke.PosZ, joke.Embedding, joke.EmbeddingVersion, joke.IsAdult).Scan(&id, &joke.CreatedAt)
 		if err != nil { writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Не удалось сохранить шутку."}); return }
 		joke.ID = strconv.FormatInt(id, 10)
 	} else {
@@ -275,13 +280,13 @@ func (s *Server) handleGetPublicUser(w http.ResponseWriter, r *http.Request) {
 	jokeCount, likesCount := 0, 0
 	allowAdult := s.canViewAdultJokes(r)
 	if s.db != nil {
-		if err := s.db.QueryRowContext(r.Context(), `SELECT count(*), COALESCE(sum(likes_count),0) FROM jokes WHERE user_id=$1 AND is_duplicate=FALSE AND ($2::boolean OR is_adult=FALSE)`, user.ID, allowAdult).Scan(&jokeCount, &likesCount); err != nil {
+		if err := s.db.QueryRowContext(r.Context(), `SELECT count(*), COALESCE(sum(likes_count),0) FROM jokes WHERE user_id=$1 AND ($2::boolean OR is_adult=FALSE)`, user.ID, allowAdult).Scan(&jokeCount, &likesCount); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Не удалось загрузить профиль."}); return
 		}
 	} else {
 		s.mu.RLock()
 		for _, joke := range s.jokes {
-			if joke.UserID == user.ID && !joke.IsDuplicate && canViewJoke(joke, allowAdult) { jokeCount++; likesCount += joke.LikesCount }
+			if joke.UserID == user.ID && canViewJoke(joke, allowAdult) { jokeCount++; likesCount += joke.LikesCount }
 		}
 		s.mu.RUnlock()
 	}

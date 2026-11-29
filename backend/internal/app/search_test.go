@@ -111,74 +111,36 @@ func TestStoredSemanticVectorRejectsOldEmbeddingVersion(t *testing.T) {
 	}
 }
 
-func TestNearDuplicateFlagsNormalizedTextWithoutSemanticEmbedding(t *testing.T) {
+func TestExactJokeTextExistsOnlyMatchesIdenticalStrings(t *testing.T) {
 	server := newSearchTestServer(t)
-	server.cacheJoke(Joke{ID: "1", Text: "Вчера я спросил у врача: почему болит голова?"})
+	server.cacheJoke(Joke{ID: "1", Text: "Почему программист не пошёл гулять? Закончились окна."})
 
-	if !server.isNearDuplicate("ВЧЕРА я спросил у врача — почему болит голова!!!", nil) {
-		t.Fatal("normalized exact-text duplicate was missed without an embedding")
+	exists, err := server.exactJokeTextExists(context.Background(), "Почему программист не пошёл гулять? Закончились окна.", 0)
+	if err != nil || !exists {
+		t.Fatalf("exactJokeTextExists() = (%t, %v), want an exact match", exists, err)
 	}
-	if server.isNearDuplicate("В магазине закончился хлеб, и покупатель ушёл домой.", nil) {
-		t.Fatal("unrelated joke was marked as duplicate without an embedding")
+	for _, text := range []string{
+		"Почему программист не пошёл гулять? Закончились окна!",
+		"почему программист не пошёл гулять? Закончились окна.",
+		"Почему программист не пошёл гулять? Закончились окна. Теперь дома.",
+	} {
+		exists, err := server.exactJokeTextExists(context.Background(), text, 0)
+		if err != nil || exists {
+			t.Errorf("exactJokeTextExists(%q) = (%t, %v), want no exact match", text, exists, err)
+		}
+	}
+	if exists, err := server.exactJokeTextExists(context.Background(), "Почему программист не пошёл гулять? Закончились окна.", 1); err != nil || exists {
+		t.Errorf("excluding the current joke = (%t, %v), want no match", exists, err)
 	}
 }
 
-func TestNearDuplicateFlagsStrongTextMatchWithoutSemanticEmbedding(t *testing.T) {
-	server := newSearchTestServer(t)
-	existing := "Папа спросил сына, почему он получил двойку по математике. Сын ответил, что учитель сказал: я не знаю деление."
-	candidate := "Папа спросил сына, почему он получил двойку по математике. Сын ответил, что учитель сказал: я не понимаю деление."
-	if similarity := trigramSimilarity(normalizeDuplicateText(candidate), normalizeDuplicateText(existing)); similarity < nearDuplicateTextThreshold {
-		t.Fatalf("test text similarity = %.3f, want at least %.2f", similarity, nearDuplicateTextThreshold)
+func TestAdminJokeSearchMatchesEveryQueryWord(t *testing.T) {
+	terms := adminJokeSearchTerms("  врач, голова!  ")
+	if !matchesAdminJokeSearch("Врач спросил, почему болит голова", terms) {
+		t.Fatal("joke containing all search words was not matched")
 	}
-	server.cacheJoke(Joke{ID: "1", Text: existing})
-
-	if !server.isNearDuplicate(candidate, nil) {
-		t.Fatal("strong textual near-duplicate was missed without a semantic embedding")
-	}
-}
-
-func TestNearDuplicateRequiresTextEvidenceForCosineMatch(t *testing.T) {
-	server := newSearchTestServer(t)
-	vector := make([]float32, embeddingDimensions)
-	vector[0] = 1
-	server.cacheJoke(Joke{
-		ID:               "1",
-		Text:             "Врач спросил пациента, почему тот пришёл без зонта в дождь.",
-		Embedding:        embeddingBytes(vector),
-		EmbeddingVersion: embeddingTextVersion,
-	})
-
-	unrelated := "В магазине закончился хлеб, и покупатель решил приготовить дома пирог."
-	if server.isNearDuplicate(unrelated, vector) {
-		t.Fatal("high cosine similarity alone marked an unrelated joke as duplicate")
-	}
-	if server.isNearDuplicate(unrelated, hashEmbedding(unrelated)) {
-		t.Fatal("fallback hash vector was treated as semantic duplicate evidence")
-	}
-}
-
-func TestNearDuplicateUsesSemanticSimilarityOnlyWithStrongTextOverlap(t *testing.T) {
-	server := newSearchTestServer(t)
-	vector := make([]float32, embeddingDimensions)
-	vector[0] = 1
-	existing := "Вчера я спросил у врача: доктор, почему у меня болит голова? Он ответил: потому что она у тебя есть."
-	candidate := "Как-то спросил у врача, почему у меня болит голова. Он ответил: потому что она у тебя есть."
-	server.cacheJoke(Joke{
-		ID:               "1",
-		Text:             existing,
-		Embedding:        embeddingBytes(vector),
-		EmbeddingVersion: embeddingTextVersion,
-	})
-
-	textSimilarity := trigramSimilarity(normalizeDuplicateText(candidate), normalizeDuplicateText(existing))
-	if textSimilarity < semanticDuplicateTextThreshold || textSimilarity >= nearDuplicateTextThreshold {
-		t.Fatalf("test text similarity = %.3f, want between %.2f and %.2f", textSimilarity, semanticDuplicateTextThreshold, nearDuplicateTextThreshold)
-	}
-	if server.isNearDuplicate(candidate, nil) {
-		t.Fatal("medium text overlap was marked as duplicate without semantic evidence")
-	}
-	if !server.isNearDuplicate(candidate, vector) {
-		t.Fatal("semantically matching joke with strong text overlap was not marked as duplicate")
+	if matchesAdminJokeSearch("Врач спросил, почему болит спина", terms) {
+		t.Fatal("joke missing one search word was matched")
 	}
 }
 
@@ -256,14 +218,14 @@ func TestSemanticModePrioritizesDirectTriggerMatchAlongsideVectors(t *testing.T)
 	}
 }
 
-func TestDuplicateWithoutEmbeddingStillNeedsMapBackfill(t *testing.T) {
+func TestJokeWithoutEmbeddingStillNeedsMapBackfill(t *testing.T) {
 	server := newSearchTestServer(t)
-	server.cacheJoke(Joke{ID: "99", Text: "Копия", IsDuplicate: true})
+	server.cacheJoke(Joke{ID: "99", Text: "Шутка без эмбеддинга"})
 	if !server.hasMissingSemanticVectors() {
-		t.Fatal("missing embedding for a map-visible duplicate was ignored")
+		t.Fatal("missing embedding was ignored for a public joke")
 	}
 	if joke, ok := server.nextJokeNeedingEmbedding(nil); !ok || joke.ID != "99" {
-		t.Fatalf("next joke needing embedding = (%q, %t), want duplicate 99", joke.ID, ok)
+		t.Fatalf("next joke needing embedding = (%q, %t), want joke 99", joke.ID, ok)
 	}
 }
 
@@ -298,7 +260,6 @@ func TestBackfillRecomputesPCAAfterAllStaleVectorsAreReindexed(t *testing.T) {
 			Text:             "Старая шутка " + id,
 			Cluster:          Cluster{ID: 1, Name: "Каламбуры и игра слов", Slug: "puns"},
 			EmbeddingVersion: embeddingTextVersion - 1,
-			IsDuplicate:      id == "2",
 		})
 	}
 

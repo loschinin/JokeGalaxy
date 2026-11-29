@@ -1,6 +1,10 @@
 package app
 
-import "testing"
+import (
+	"context"
+	"strings"
+	"testing"
+)
 
 func TestParseCSVJokesMapsNamedClusterColumn(t *testing.T) {
 	rows := [][]string{
@@ -38,6 +42,32 @@ func TestParseCSVJokesRejectsRecognizedHeaderWithoutClusterColumn(t *testing.T) 
 	_, err := parseCSVJokes([][]string{{"id", "text", "triggers"}, {"1", "Шутка", "панчлайн"}})
 	if err == nil {
 		t.Fatal("parseCSVJokes() error = nil, want missing cluster column to be reported")
+	}
+}
+
+func TestCSVImportSkipsOnlyExactTextAndKeepsSimilarJokesVisible(t *testing.T) {
+	server := newSearchTestServer(t)
+	server.cacheJoke(Joke{ID: "1", Text: "Шутка про дождь и зонтик.", Cluster: server.clusters["puns"]})
+	server.mu.Lock()
+	server.imports["csv-test"] = &ImportStatus{ID: "csv-test", Status: "queued", TotalRows: 2}
+	server.mu.Unlock()
+
+	triggers := []string{"дождь", "зонтик", "шутка"}
+	server.processCSVImport(context.Background(), "csv-test", User{ID: 7, Username: "Администратор"}, []csvJoke{
+		{text: "Шутка про дождь и зонтик.", triggers: triggers, cluster: "puns"},
+		{text: "Шутка про дождь и зонтик!", triggers: triggers, cluster: "puns"},
+	})
+
+	server.mu.RLock()
+	jokes := len(server.jokes)
+	imported, importedOK := server.jokes[2]
+	status := server.imports["csv-test"]
+	server.mu.RUnlock()
+	if jokes != 2 || !importedOK || imported.Text != "Шутка про дождь и зонтик!" {
+		t.Fatalf("imported joke state = count %d, joke %#v; want similar text saved", jokes, imported)
+	}
+	if status == nil || status.Processed != 2 || !strings.Contains(status.Error, "Пропущено строк с полностью совпадающим текстом: 1") {
+		t.Fatalf("CSV import status = %#v, want one exact duplicate skipped and both rows processed", status)
 	}
 }
 

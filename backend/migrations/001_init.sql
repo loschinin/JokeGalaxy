@@ -41,7 +41,6 @@ CREATE TABLE IF NOT EXISTS jokes (
     embedding_version SMALLINT NOT NULL DEFAULT 0,
     likes_count INTEGER NOT NULL DEFAULT 0 CHECK (likes_count >= 0),
     favorites_count INTEGER NOT NULL DEFAULT 0 CHECK (favorites_count >= 0),
-    is_duplicate BOOLEAN NOT NULL DEFAULT FALSE,
     is_adult BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CHECK (embedding IS NULL OR octet_length(embedding) = 1024)
@@ -50,6 +49,7 @@ CREATE TABLE IF NOT EXISTS jokes (
 -- Existing rows are version 0 so the application can re-embed them with cluster-aware text.
 ALTER TABLE jokes ADD COLUMN IF NOT EXISTS embedding_version SMALLINT NOT NULL DEFAULT 0;
 ALTER TABLE jokes ADD COLUMN IF NOT EXISTS is_adult BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE jokes DROP COLUMN IF EXISTS is_duplicate;
 
 CREATE INDEX IF NOT EXISTS jokes_cluster_created_idx ON jokes(cluster, created_at DESC);
 CREATE INDEX IF NOT EXISTS jokes_user_created_idx ON jokes(user_id, created_at DESC);

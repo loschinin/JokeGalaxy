@@ -100,7 +100,7 @@ func (s *Server) keywordSearchWithAdult(ctx context.Context, query string, limit
 	if s.db != nil {
 		const sqlQuery = `
 ` + jokeSelect + `
-WHERE j.is_duplicate = FALSE AND ($3::boolean OR j.is_adult = FALSE) AND (
+WHERE ($3::boolean OR j.is_adult = FALSE) AND (
     j.search_tsv @@ websearch_to_tsquery('russian', $1)
     OR j.text % $1
     OR j.text ILIKE '%' || $1 || '%'
@@ -121,7 +121,7 @@ LIMIT $2`
 	s.mu.RLock()
 	items := make([]Joke, 0, len(s.jokes))
 	for _, joke := range s.jokes {
-		if joke.IsDuplicate || (joke.IsAdult && !allowAdult) { continue }
+		if joke.IsAdult && !allowAdult { continue }
 		score := lexicalRelevance(query, joke)
 		if score <= 0 { continue }
 		joke.Relevance = score
@@ -191,7 +191,7 @@ func (s *Server) semanticSearchWithAdult(ctx context.Context, query string, excl
 	matches := make([]result, 0, len(s.vectors))
 	for id, candidateVector := range s.vectors {
 		joke, ok := s.jokes[id]
-		if !ok || joke.IsDuplicate || (joke.IsAdult && !allowAdult) || excluded[joke.ID] || !isUsableEmbedding(candidateVector) { continue }
+		if !ok || (joke.IsAdult && !allowAdult) || excluded[joke.ID] || !isUsableEmbedding(candidateVector) { continue }
 		score := dot(vector, candidateVector)
 		matches = append(matches, result{joke: joke, score: score})
 	}
@@ -216,7 +216,7 @@ func (s *Server) nearestJokesWithAdult(vector []float32, limit int, excludeID st
 	matches := make([]result, 0, len(s.jokes))
 	for id, cached := range s.vectors {
 		joke := s.jokes[id]
-		if joke.ID == excludeID || joke.IsDuplicate || (joke.IsAdult && !allowAdult) { continue }
+		if joke.ID == excludeID || (joke.IsAdult && !allowAdult) { continue }
 		matches = append(matches, result{joke: joke, score: dot(vector, cached)})
 	}
 	s.mu.RUnlock()
@@ -225,76 +225,4 @@ func (s *Server) nearestJokesWithAdult(vector []float32, limit int, excludeID st
 	out := make([]Joke, 0, len(matches))
 	for _, match := range matches { match.joke.Relevance = math.Max(0, math.Min(1, (match.score+1)/2)); out = append(out, match.joke) }
 	return out
-}
-
-const (
-	nearDuplicateTextThreshold     = .92
-	semanticDuplicateTextThreshold = .80
-	nearDuplicateCosineThreshold   = .985
-)
-
-func (s *Server) isNearDuplicate(text string, vector []float32) bool {
-	candidateText := normalizeDuplicateText(text)
-	if candidateText == "" {
-		return false
-	}
-	semanticVectorAvailable := isUsableEmbedding(vector)
-
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	for id, joke := range s.jokes {
-		existingText := normalizeDuplicateText(joke.Text)
-		if existingText == "" {
-			continue
-		}
-		if candidateText == existingText {
-			return true
-		}
-
-		textSimilarity := trigramSimilarity(candidateText, existingText)
-		if textSimilarity >= nearDuplicateTextThreshold {
-			return true
-		}
-		// Document vectors also include cluster names and trigger tags. Require
-		// strong overlap in the joke text before using their cosine similarity,
-		// so shared metadata alone cannot mark unrelated jokes as duplicates.
-		if !semanticVectorAvailable || textSimilarity < semanticDuplicateTextThreshold {
-			continue
-		}
-		if cosineSimilarity(vector, s.vectors[id]) >= nearDuplicateCosineThreshold {
-			return true
-		}
-	}
-	return false
-}
-
-func normalizeDuplicateText(text string) string {
-	var normalized strings.Builder
-	pendingSpace := false
-	for _, char := range strings.ToLower(text) {
-		if unicode.IsLetter(char) || unicode.IsNumber(char) {
-			if pendingSpace && normalized.Len() > 0 {
-				normalized.WriteByte(' ')
-			}
-			normalized.WriteRune(char)
-			pendingSpace = false
-		} else {
-			pendingSpace = true
-		}
-	}
-	return normalized.String()
-}
-
-func cosineSimilarity(left, right []float32) float64 {
-	if !isUsableEmbedding(left) || !isUsableEmbedding(right) {
-		return 0
-	}
-	var product, leftNorm, rightNorm float64
-	for index := range left {
-		leftValue, rightValue := float64(left[index]), float64(right[index])
-		product += leftValue * rightValue
-		leftNorm += leftValue * leftValue
-		rightNorm += rightValue * rightValue
-	}
-	return product / math.Sqrt(leftNorm*rightNorm)
 }

@@ -37,7 +37,6 @@ type Joke struct {
 	Embedding        []byte    `json:"-"`
 	EmbeddingVersion int       `json:"-"`
 	UserID           int64     `json:"-"`
-	IsDuplicate      bool      `json:"isDuplicate,omitempty"`
 	IsAdult          bool      `json:"isAdult,omitempty"`
 }
 

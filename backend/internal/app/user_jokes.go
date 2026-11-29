@@ -43,6 +43,15 @@ func (s *Server) handleUpdateOwnJoke(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Текст шутки должен содержать от 8 до 1400 символов."})
 			return
 		}
+		if text != joke.Text {
+			if exists, err := s.exactJokeTextExists(r.Context(), text, id); err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Не удалось проверить точное совпадение текста."})
+				return
+			} else if exists {
+				writeJSON(w, http.StatusConflict, map[string]string{"error": "Шутка с точно таким текстом уже есть. Похожие, но отличающиеся тексты можно сохранять."})
+				return
+			}
+		}
 		contentChanged = contentChanged || joke.Text != text
 		joke.Text = text
 	}

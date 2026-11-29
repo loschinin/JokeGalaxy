@@ -59,6 +59,13 @@ export async function updateJoke(id: string, input: { text: string; cluster: str
   });
 }
 
+export async function updateAdminJoke(id: string, input: { text: string; cluster: string; triggers: string[]; isAdult: boolean }): Promise<Joke> {
+  return getJSON(`/api/admin/jokes/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ text: input.text, cluster: input.cluster, triggers: input.triggers, is_adult: input.isAdult }),
+  });
+}
+
 export async function toggleJokeAction(id: string, action: 'like' | 'favorite'): Promise<void> {
   await getJSON(`/api/jokes/${encodeURIComponent(id)}/${action}`, { method: 'POST', body: '{}' });
 }

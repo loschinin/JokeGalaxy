@@ -37,7 +37,6 @@ export interface Joke {
   posZ: number;
   liked?: boolean;
   favorited?: boolean;
-  isDuplicate?: boolean;
   isAdult?: boolean;
   relevance?: number;
 }
