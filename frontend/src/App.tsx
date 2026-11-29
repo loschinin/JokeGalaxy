@@ -1,5 +1,4 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { View, Text, Pressable } from 'react-native';
 import {
   ArrowRight, ArrowUpRight, Bookmark, Check, ChevronDown, ChevronRight, CircleDollarSign,
   Clock3, Compass, Copy, CreditCard, FileText, Heart, Home, Info, LoaderCircle, LockKeyhole,
@@ -627,7 +626,7 @@ function App() {
     { id: 'profile', label: 'Мой профиль', icon: UserRound, path: '/user/me' },
   ];
 
-  return <View style={{ minHeight: '100vh' } as any}>
+  return <div className="app-root">
     <div className="app-frame">
       <aside className={`sidebar ${showMobileMenu ? 'sidebar-open' : ''}`}>
         <button className="brand-lockup" onClick={() => navigate('/')} aria-label="На главную">
@@ -700,7 +699,7 @@ function App() {
     }} onToast={showToast} />}
     {showCreditsModal && <CreditsModal onClose={() => setShowCreditsModal(false)} credits={credits} backendAvailable={backendAvailable} authenticated={Boolean(currentUser)} email={currentUser?.email ?? ''} onToast={showToast} />}
     {toastMessage && <Toast message={toastMessage} onClose={() => setToastMessage('')} />}
-  </View>;
+  </div>;
 }
 
 function HomePage(props: {
@@ -1203,13 +1202,29 @@ function ModalFrame({ children, onClose, className = '' }: { children: React.Rea
 function OnboardingModal({ step, setStep, onClose }: { step: number; setStep: React.Dispatch<React.SetStateAction<number>>; onClose: () => void }) {
   const slide = ONBOARDING[step];
   const Icon = slide.icon;
-  return <ModalFrame onClose={onClose} className="onboarding-modal"><button className="modal-close" onClick={onClose} aria-label="Закрыть"><X size={17} /></button><div className="onboarding-visual"><div className={`onboarding-orbit-art onboarding-art-${step}`}><span className="onboarding-ring ring-a" /><span className="onboarding-ring ring-b" /><span className="onboarding-core"><Icon size={23} /></span><i className="onboarding-spark spark-a">✦</i><i className="onboarding-spark spark-b">✧</i></div><div className="onboarding-micro-copy"><span>JOKEGALAXY</span><span>ВАША ОРБИТА ЮМОРА</span></div></div><View style={{ flex: 1 } as any}>
-    <Text style={{ color: '#efc56e', fontSize: 10, fontWeight: '700', letterSpacing: 2.1, marginBottom: 13 }}>{slide.eyebrow}</Text>
-    <Text style={{ color: '#f6f4fd', fontSize: 27, fontWeight: '700', lineHeight: 32, marginBottom: 14 }}>{slide.title}</Text>
-    <Text style={{ color: '#a5a6bc', fontSize: 14, lineHeight: 23 }}>{slide.text}</Text>
-    <div className="onboarding-progress">{ONBOARDING.map((item, index) => <button key={item.eyebrow} className={index === step ? 'progress-dot progress-dot-active' : 'progress-dot'} onClick={() => setStep(index)} aria-label={`Экран ${index + 1}`} />)}<span>{String(step + 1).padStart(2, '0')} <i>/ 04</i></span></div>
-    <div className="onboarding-actions"><Pressable style={({ pressed }: any) => ({ opacity: pressed ? 0.82 : 1 })} onPress={step === ONBOARDING.length - 1 ? onClose : () => setStep((value) => value + 1)}><Text style={{ color: '#111320', fontSize: 13, fontWeight: '700' }}>{step === ONBOARDING.length - 1 ? 'Начать исследование' : 'Далее'} <span className="next-arrow">→</span></Text></Pressable><button onClick={onClose}>Пропустить</button></div>
-  </View></ModalFrame>;
+  return <ModalFrame onClose={onClose} className="onboarding-modal">
+    <button className="modal-close" onClick={onClose} aria-label="Закрыть"><X size={17} /></button>
+    <div className="onboarding-visual">
+      <div className={`onboarding-orbit-art onboarding-art-${step}`}>
+        <span className="onboarding-ring ring-a" /><span className="onboarding-ring ring-b" />
+        <span className="onboarding-core"><Icon size={23} /></span>
+        <i className="onboarding-spark spark-a">✦</i><i className="onboarding-spark spark-b">✧</i>
+      </div>
+      <div className="onboarding-micro-copy"><span>JOKEGALAXY</span><span>ВАША ОРБИТА ЮМОРА</span></div>
+    </div>
+    <div className="onboarding-copy">
+      <span className="onboarding-eyebrow">{slide.eyebrow}</span>
+      <h2 className="onboarding-title">{slide.title}</h2>
+      <p className="onboarding-description">{slide.text}</p>
+      <div className="onboarding-progress">{ONBOARDING.map((item, index) => <button key={item.eyebrow} className={index === step ? 'progress-dot progress-dot-active' : 'progress-dot'} onClick={() => setStep(index)} aria-label={`Экран ${index + 1}`} />)}<span>{String(step + 1).padStart(2, '0')} <i>/ 04</i></span></div>
+      <div className="onboarding-actions">
+        <button className="onboarding-next" type="button" onClick={step === ONBOARDING.length - 1 ? onClose : () => setStep((value) => value + 1)}>
+          <span className="onboarding-next-label">{step === ONBOARDING.length - 1 ? 'Начать исследование' : 'Далее'} <span className="next-arrow" aria-hidden="true">→</span></span>
+        </button>
+        <button type="button" onClick={onClose}>Пропустить</button>
+      </div>
+    </div>
+  </ModalFrame>;
 }
 
 function AddJokeModal({ onClose, onSave, onToast, onlineMode, authRequired }: { onClose: () => void; onSave: (joke: Joke) => void; onToast: (message: string) => void; onlineMode: boolean; authRequired: boolean }) {
