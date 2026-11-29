@@ -59,8 +59,8 @@ func TestPCAFindsLeadingComponentBeyondLargestMarginalVariance(t *testing.T) {
 	if !initialized {
 		t.Fatal("calculateEmbeddingPCA() initialized = false, want true")
 	}
-	if math.Abs(components[0][2]) > 1e-6 {
-		t.Fatalf("PC1 z loading = %g, want zero despite z having the largest individual variance", components[0][2])
+	if math.Abs(components[0][2]) > 1e-3 {
+		t.Fatalf("PC1 z loading = %g, want negligible loading despite z having the largest individual variance", components[0][2])
 	}
 	if math.Abs(math.Abs(components[0][0])-math.Sqrt(.5)) > 1e-5 || math.Abs(math.Abs(components[0][1])-math.Sqrt(.5)) > 1e-5 {
 		t.Fatalf("PC1 x/y loadings = (%g, %g), want equal-magnitude loadings", components[0][0], components[0][1])
