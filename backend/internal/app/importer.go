@@ -167,18 +167,18 @@ func (s *Server) processCSVImport(ctx context.Context, jobID string, user User, 
 		if embedding == nil {
 			embeddingFailureCount++
 			if err != nil {
-				log.Printf("CSV import %s row %d: Yandex embedding failed; using hashEmbedding fallback: %v", jobID, index+1, err)
+				log.Printf("CSV import %s row %d: Yandex embedding failed; duplicate detection will use text only: %v", jobID, index+1, err)
 				if firstEmbeddingError == "" { firstEmbeddingError = err.Error() }
 			} else {
 				const invalidEmbeddingWarning = "Yandex returned an empty or invalid embedding"
-				log.Printf("CSV import %s row %d: %s; using hashEmbedding fallback", jobID, index+1, invalidEmbeddingWarning)
+				log.Printf("CSV import %s row %d: %s; duplicate detection will use text only", jobID, index+1, invalidEmbeddingWarning)
 				if firstEmbeddingError == "" { firstEmbeddingError = invalidEmbeddingWarning }
 			}
-			vector = hashEmbedding(document)
+			vector = nil
 		}
 		position := [3]float64{}
 		if embedding != nil { position = s.placeCoordinates(vector) }
-		duplicate := s.isNearDuplicate(vector)
+		duplicate := s.isNearDuplicate(item.text, vector)
 		joke, saveErr := s.importJoke(ctx, user, item.text, triggers, cluster, embedding, position, duplicate)
 		if saveErr != nil {
 			failureCount++
@@ -197,9 +197,9 @@ func (s *Server) processCSVImport(ctx context.Context, jobID string, user User, 
 		if failureCount == len(items) { finalStatus = "failed" }
 	}
 	if embeddingFailureCount > 0 {
-		log.Printf("CSV import %s: hashEmbedding fallback used for %d rows; first Yandex error: %s", jobID, embeddingFailureCount, firstEmbeddingError)
+		log.Printf("CSV import %s: no semantic embedding available for %d rows; first Yandex error: %s", jobID, embeddingFailureCount, firstEmbeddingError)
 		if statusMessage != "" { statusMessage += " " }
-		statusMessage += fmt.Sprintf("Внимание: для %d из %d строк использован hashEmbedding fallback вместо Yandex-вектора. Первая ошибка: %s.", embeddingFailureCount, len(items), firstEmbeddingError)
+		statusMessage += fmt.Sprintf("Внимание: для %d из %d строк не удалось получить пригодный Yandex-вектор; автоматическая проверка дублей для них выполнена только по тексту. Первая ошибка: %s.", embeddingFailureCount, len(items), firstEmbeddingError)
 	}
 	if _, err := s.recompute3DCoordinates(ctx); err != nil {
 		log.Printf("CSV import %s: 3D PCA recompute failed: %v", jobID, err)
