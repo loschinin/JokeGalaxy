@@ -38,6 +38,7 @@ type Joke struct {
 	EmbeddingVersion int       `json:"-"`
 	UserID           int64     `json:"-"`
 	IsDuplicate      bool      `json:"isDuplicate,omitempty"`
+	IsAdult          bool      `json:"isAdult,omitempty"`
 }
 
 type User struct {
@@ -49,8 +50,41 @@ type User struct {
 	Bio                 string    `json:"bio,omitempty"`
 	Role                string    `json:"role"`
 	StandupCredits      int       `json:"standup_credits"`
-	OnboardingCompleted bool      `json:"onboarding_completed"`
-	CreatedAt           time.Time `json:"created_at"`
+	OnboardingCompleted bool       `json:"onboarding_completed"`
+	BirthDate           *time.Time `json:"-"`
+	Age                 int        `json:"age"` // Derived from BirthDate on read; never persisted.
+	AgeKnown            bool       `json:"age_known"` // Distinguishes a missing birthday from a known age of zero.
+	CreatedAt           time.Time  `json:"created_at"`
+}
+
+func (u User) ageAt(today time.Time) (int, bool) {
+	return ageFromBirthDate(u.BirthDate, today)
+}
+
+func (u User) isAdultAt(today time.Time) bool {
+	age, ok := u.ageAt(today)
+	return ok && age >= 18
+}
+
+func (u User) isAdult() bool {
+	return u.isAdultAt(time.Now().UTC())
+}
+
+func (u User) canViewAdultJokesAt(today time.Time) bool {
+	age, known := u.ageAt(today)
+	return !known || age >= 18
+}
+
+func (u User) canViewAdultJokes() bool {
+	return u.canViewAdultJokesAt(time.Now().UTC())
+}
+
+func (u User) withComputedAge(today time.Time) User {
+	age, ok := u.ageAt(today)
+	u.AgeKnown = ok
+	if !ok { u.Age = 0; return u }
+	u.Age = age
+	return u
 }
 
 type SearchResponse struct {
@@ -66,6 +100,7 @@ type JokeInput struct {
 	Text     string   `json:"text"`
 	Cluster  string   `json:"cluster"`
 	Triggers []string `json:"triggers"`
+	IsAdult  bool     `json:"is_adult"`
 }
 
 type Relation struct {

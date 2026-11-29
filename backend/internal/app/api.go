@@ -27,6 +27,7 @@ func (s *Server) handleListMapJokes(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleJokesList(w http.ResponseWriter, r *http.Request, includeDuplicates bool, defaultLimit, maxLimit int) {
+	w.Header().Set("Cache-Control", "private, no-store")
 	query := r.URL.Query()
 	page, _ := strconv.Atoi(query.Get("page"))
 	limit, err := strconv.Atoi(query.Get("limit"))
@@ -35,8 +36,10 @@ func (s *Server) handleJokesList(w http.ResponseWriter, r *http.Request, include
 	cluster, trigger := query.Get("cluster"), query.Get("tag")
 	author := query.Get("author")
 	favoritesOnly := query.Get("favorites") == "true" || query.Get("only_favorites") == "true"
-	userID := s.currentUserID(r)
-	items, hasMore := s.listJokes(r.Context(), page, limit, cluster, trigger, author, query.Get("sort"), favoritesOnly, userID, includeDuplicates, maxLimit)
+	viewer, authenticated := s.userFromRequest(r)
+	userID, allowAdult := int64(0), true
+	if authenticated { userID, allowAdult = viewer.ID, viewer.canViewAdultJokes() }
+	items, hasMore := s.listJokesWithAdult(r.Context(), page, limit, cluster, trigger, author, query.Get("sort"), favoritesOnly, userID, includeDuplicates, maxLimit, allowAdult)
 	s.populateJokeRelations(r.Context(), items, userID)
 	writeJSON(w, http.StatusOK, map[string]any{"jokes": items, "has_more": hasMore, "page": maxInt(page, 1)})
 }
@@ -83,10 +86,11 @@ WHERE j.id IN (%s)`, strings.Join(placeholders, ","))
 }
 
 func (s *Server) handleGetJoke(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
 	id := pathID(r)
 	if id == 0 { writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Неверный номер шутки."}); return }
 	joke, ok := s.getJoke(r.Context(), id)
-	if !ok { writeJSON(w, http.StatusNotFound, map[string]string{"error": "Шутка не найдена."}); return }
+	if !ok || !canViewJoke(joke, s.canViewAdultJokes(r)) { writeJSON(w, http.StatusNotFound, map[string]string{"error": "Шутка не найдена."}); return }
 	if userID := s.currentUserID(r); userID > 0 {
 		if s.db != nil { _ = s.db.QueryRowContext(r.Context(), `SELECT EXISTS(SELECT 1 FROM joke_likes WHERE user_id=$1 AND joke_id=$2), EXISTS(SELECT 1 FROM joke_favorites WHERE user_id=$1 AND joke_id=$2)`, userID, id).Scan(&joke.Liked, &joke.Favorited) } else {
 			s.mu.RLock(); joke.Liked = s.likes[Relation{UserID: userID, JokeID: id}]; joke.Favorited = s.favorites[Relation{UserID: userID, JokeID: id}]; s.mu.RUnlock()
@@ -96,16 +100,22 @@ func (s *Server) handleGetJoke(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
 	query := strings.TrimSpace(r.URL.Query().Get("q"))
 	if len([]rune(query)) > 300 { writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Запрос слишком длинный."}); return }
-	result := s.search(r.Context(), query, r.URL.Query().Get("mode"))
+	result := s.searchWithAdult(r.Context(), query, r.URL.Query().Get("mode"), s.canViewAdultJokes(r))
 	writeJSON(w, http.StatusOK, result)
 }
 
 func (s *Server) handlePopularTriggers(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
 	counts := make(map[string]int)
+	allowAdult := s.canViewAdultJokes(r)
 	s.mu.RLock()
-	for _, joke := range s.jokes { for _, trigger := range joke.Triggers { counts[trigger]++ } }
+	for _, joke := range s.jokes {
+		if joke.IsAdult && !allowAdult { continue }
+		for _, trigger := range joke.Triggers { counts[trigger]++ }
+	}
 	s.mu.RUnlock()
 	type triggerCount struct { Tag string `json:"tag"`; Count int `json:"count"` }
 	items := make([]triggerCount, 0, len(counts))
@@ -216,10 +226,10 @@ func (s *Server) handleCreateJoke(w http.ResponseWriter, r *http.Request) {
 	position := [3]float64{}
 	if embedding != nil { position = s.placeCoordinates(vector) }
 	duplicate := s.isNearDuplicate(vector)
-	joke := Joke{Text: input.Text, Triggers: input.Triggers, Cluster: cluster, Author: Author{ID: strconv.FormatInt(user.ID, 10), Username: user.Username, AvatarURL: user.AvatarURL, Bio: user.Bio}, CreatedAt: time.Now(), PosX: position[0], PosY: position[1], PosZ: position[2], LikesCount: 0, FavoritesCount: 0, IsDuplicate: duplicate, Embedding: embedding, EmbeddingVersion: embeddingTextVersion, UserID: user.ID}
+	joke := Joke{Text: input.Text, Triggers: input.Triggers, Cluster: cluster, Author: Author{ID: strconv.FormatInt(user.ID, 10), Username: user.Username, AvatarURL: user.AvatarURL, Bio: user.Bio}, CreatedAt: time.Now(), PosX: position[0], PosY: position[1], PosZ: position[2], LikesCount: 0, FavoritesCount: 0, IsDuplicate: duplicate, IsAdult: input.IsAdult, Embedding: embedding, EmbeddingVersion: embeddingTextVersion, UserID: user.ID}
 	if s.db != nil {
 		var id int64
-		err := s.db.QueryRowContext(r.Context(), `INSERT INTO jokes (user_id,text,triggers,cluster,pos_x,pos_y,pos_z,embedding,embedding_version,is_duplicate) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id,created_at`, user.ID, joke.Text, joke.Triggers, cluster.Slug, joke.PosX, joke.PosY, joke.PosZ, joke.Embedding, joke.EmbeddingVersion, duplicate).Scan(&id, &joke.CreatedAt)
+		err := s.db.QueryRowContext(r.Context(), `INSERT INTO jokes (user_id,text,triggers,cluster,pos_x,pos_y,pos_z,embedding,embedding_version,is_duplicate,is_adult) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id,created_at`, user.ID, joke.Text, joke.Triggers, cluster.Slug, joke.PosX, joke.PosY, joke.PosZ, joke.Embedding, joke.EmbeddingVersion, duplicate, joke.IsAdult).Scan(&id, &joke.CreatedAt)
 		if err != nil { writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Не удалось сохранить шутку."}); return }
 		joke.ID = strconv.FormatInt(id, 10)
 	} else {
@@ -240,33 +250,38 @@ func (s *Server) handleJokeRelation(w http.ResponseWriter, r *http.Request, kind
 	if !ok { return }
 	id := pathID(r)
 	if id == 0 { writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Неверный номер шутки."}); return }
+	joke, exists := s.getJoke(r.Context(), id)
+	if !exists || !canViewJoke(joke, user.canViewAdultJokes()) { writeJSON(w, http.StatusNotFound, map[string]string{"error": "Шутка не найдена."}); return }
 	active, err := s.updateRelationDB(r.Context(), user.ID, id, kind)
 	if err != nil { if err == sql.ErrNoRows { writeJSON(w, http.StatusNotFound, map[string]string{"error": "Шутка не найдена."}) } else { writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Не удалось сохранить действие."}) }; return }
-	joke, _ := s.getJoke(r.Context(), id)
+	joke, _ = s.getJoke(r.Context(), id)
 	field := "liked"
 	if kind == "favorite" { field = "favorited" }
 	writeJSON(w, http.StatusOK, map[string]any{field: active, "likes_count": joke.LikesCount, "favorites_count": joke.FavoritesCount})
 }
 
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
 	user, ok := s.userFromRequest(r)
 	if !ok { writeJSON(w, http.StatusOK, map[string]any{"authenticated": false}); return }
 	writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "user": user})
 }
 
 func (s *Server) handleGetPublicUser(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
 	rawID := strings.TrimSpace(r.PathValue("id"))
 	user, ok := s.getPublicUser(r.Context(), rawID)
 	if !ok { writeJSON(w, http.StatusNotFound, map[string]string{"error": "Профиль не найден."}); return }
 	jokeCount, likesCount := 0, 0
+	allowAdult := s.canViewAdultJokes(r)
 	if s.db != nil {
-		if err := s.db.QueryRowContext(r.Context(), `SELECT count(*), COALESCE(sum(likes_count),0) FROM jokes WHERE user_id=$1 AND is_duplicate=FALSE`, user.ID).Scan(&jokeCount, &likesCount); err != nil {
+		if err := s.db.QueryRowContext(r.Context(), `SELECT count(*), COALESCE(sum(likes_count),0) FROM jokes WHERE user_id=$1 AND is_duplicate=FALSE AND ($2::boolean OR is_adult=FALSE)`, user.ID, allowAdult).Scan(&jokeCount, &likesCount); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Не удалось загрузить профиль."}); return
 		}
 	} else {
 		s.mu.RLock()
 		for _, joke := range s.jokes {
-			if joke.UserID == user.ID && !joke.IsDuplicate { jokeCount++; likesCount += joke.LikesCount }
+			if joke.UserID == user.ID && !joke.IsDuplicate && canViewJoke(joke, allowAdult) { jokeCount++; likesCount += joke.LikesCount }
 		}
 		s.mu.RUnlock()
 	}
@@ -290,7 +305,9 @@ func (s *Server) handleOnboardingComplete(w http.ResponseWriter, r *http.Request
 }
 
 func (s *Server) handleSuggestJokes(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.requireUser(w, r); !ok { return }
+	w.Header().Set("Cache-Control", "private, no-store")
+	user, ok := s.requireUser(w, r)
+	if !ok { return }
 	var input struct { Story string `json:"story"` }
 	if !decodeJSON(w, r, &input) { return }
 	input.Story = strings.TrimSpace(input.Story)
@@ -301,14 +318,14 @@ func (s *Server) handleSuggestJokes(w http.ResponseWriter, r *http.Request) {
 	collected := make([]Joke, 0, 12)
 	seen := make(map[string]bool)
 	for _, theme := range themes {
-		result := s.search(r.Context(), theme, "hybrid")
+		result := s.searchWithAdult(r.Context(), theme, "hybrid", user.canViewAdultJokes())
 		for _, joke := range append(result.KeywordResults, result.SemanticResults...) {
 			if seen[joke.ID] { continue }
 			seen[joke.ID] = true
 			collected = append(collected, joke)
 		}
 	}
-	if len(collected) == 0 { result := s.search(r.Context(), input.Story, "semantic"); collected = result.SemanticResults }
+	if len(collected) == 0 { result := s.searchWithAdult(r.Context(), input.Story, "semantic", user.canViewAdultJokes()); collected = result.SemanticResults }
 	if len(collected) > 8 { collected = collected[:8] }
 	writeJSON(w, http.StatusOK, map[string]any{"themes": themes, "jokes": collected})
 }
@@ -335,7 +352,7 @@ func (s *Server) handleGenerateMonologue(w http.ResponseWriter, r *http.Request)
 	for _, rawID := range input.JokeIDs {
 		id := parseID(rawID)
 		if id == 0 { continue }
-		if joke, ok := s.getJoke(r.Context(), id); ok { selected = append(selected, joke) }
+		if joke, ok := s.getJoke(r.Context(), id); ok && canViewJoke(joke, user.canViewAdultJokes()) { selected = append(selected, joke) }
 	}
 	texts := make([]string, 0, len(selected))
 	for _, joke := range selected { texts = append(texts, joke.Text) }

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"encoding/xml"
 	"html/template"
@@ -37,11 +38,11 @@ var seoPageTemplate = template.Must(template.New("seo").Parse(`<!doctype html>
 <link rel="manifest" href="/manifest.json">{{.Styles}}<script type="application/ld+json">{{.JSONLD}}</script></head>
 <body><div id="seo-prerender">{{.Content}}</div><div id="root"></div>{{.Scripts}}</body></html>`))
 
-var jokeSSRContent = template.Must(template.New("joke-content").Funcs(template.FuncMap{"urlquery": url.QueryEscape}).Parse(`<main style="max-width:920px;margin:0 auto;padding:32px 22px;color:#eee;font:16px/1.7 system-ui,sans-serif"><header style="display:flex;align-items:center;gap:10px;margin-bottom:28px"><a href="/" style="color:#f3cf82;text-decoration:none">✦ Галактика юмора</a><span style="color:#788">/</span><a href="/cluster/{{.Joke.Cluster.Slug}}" style="color:#aaa;text-decoration:none">{{.Joke.Cluster.Name}}</a></header><article><h1 style="font-size:clamp(28px,5vw,48px);line-height:1.35">{{.Joke.Text}}</h1><p>Автор: <a href="/user/{{.Joke.Author.ID}}" style="color:#c0aaff">{{.Joke.Author.Username}}</a> · {{.Joke.LikesCount}} отметок «нравится»</p><p>Кластер: <a href="/cluster/{{.Joke.Cluster.Slug}}" style="color:{{.Joke.Cluster.Color}}">{{.Joke.Cluster.Name}}</a></p><h2>Смысловые триггеры</h2><p>{{range $i, $tag := .Joke.Triggers}}{{if $i}} · {{end}}<a href="/tag/{{urlquery $tag}}" style="color:#b9a8ff">#{{$tag}}</a>{{end}}</p></article><section><h2>Похожие шутки</h2><ul>{{range .Similar}}<li><a href="/joke/{{.ID}}">{{.Text}}</a> <small>— {{.Cluster.Name}}</small></li>{{else}}<li>Похожие шутки скоро появятся.</li>{{end}}</ul></section><nav><a href="/cluster/{{.Joke.Cluster.Slug}}">Ещё из этого кластера</a> · <a href="/">Открыть интерактивную галактику</a></nav></main>`))
+var jokeSSRContent = template.Must(template.New("joke-content").Funcs(template.FuncMap{"urlquery": url.QueryEscape}).Parse(`<main style="max-width:920px;margin:0 auto;padding:32px 22px;color:#eee;font:16px/1.7 system-ui,sans-serif"><header style="display:flex;align-items:center;gap:10px;margin-bottom:28px"><a href="/" style="color:#f3cf82;text-decoration:none">✦ Галактика юмора</a><span style="color:#788">/</span><a href="/cluster/{{.Joke.Cluster.Slug}}" style="color:#aaa;text-decoration:none">{{.Joke.Cluster.Name}}</a></header><article>{{if .Joke.IsAdult}}<p><strong style="color:#ff9aaf">18+ · Для взрослых</strong></p>{{end}}<h1 style="font-size:clamp(28px,5vw,48px);line-height:1.35">{{.Joke.Text}}</h1><p>Автор: <a href="/user/{{.Joke.Author.ID}}" style="color:#c0aaff">{{.Joke.Author.Username}}</a> · {{.Joke.LikesCount}} отметок «нравится»</p><p>Кластер: <a href="/cluster/{{.Joke.Cluster.Slug}}" style="color:{{.Joke.Cluster.Color}}">{{.Joke.Cluster.Name}}</a></p><h2>Смысловые триггеры</h2><p>{{range $i, $tag := .Joke.Triggers}}{{if $i}} · {{end}}<a href="/tag/{{urlquery $tag}}" style="color:#b9a8ff">#{{$tag}}</a>{{end}}</p></article><section><h2>Похожие шутки</h2><ul>{{range .Similar}}<li>{{if .IsAdult}}<strong style="color:#ff9aaf">18+ · Для взрослых</strong> {{end}}<a href="/joke/{{.ID}}">{{.Text}}</a> <small>— {{.Cluster.Name}}</small></li>{{else}}<li>Похожие шутки скоро появятся.</li>{{end}}</ul></section><nav><a href="/cluster/{{.Joke.Cluster.Slug}}">Ещё из этого кластера</a> · <a href="/">Открыть интерактивную галактику</a></nav></main>`))
 
-var collectionSSRContent = template.Must(template.New("collection-content").Funcs(template.FuncMap{"urlquery": url.QueryEscape}).Parse(`<main style="max-width:1000px;margin:0 auto;padding:32px 22px;color:#eee;font:16px/1.7 system-ui,sans-serif"><header><a href="/" style="color:#f3cf82;text-decoration:none">✦ Галактика юмора</a></header><h1>{{.Title}}</h1><p>{{.Description}}</p><p>{{.Intro}}</p><section><ul>{{range .Jokes}}<li><a href="/joke/{{.ID}}">{{.Text}}</a><small> · <a href="/user/{{.Author.ID}}">{{.Author.Username}}</a> · <a href="/cluster/{{.Cluster.Slug}}">{{.Cluster.Name}}</a>{{range .Triggers}} · <a href="/tag/{{urlquery .}}">#{{.}}</a>{{end}}</small></li>{{else}}<li>В этой подборке пока нет шуток.</li>{{end}}</ul></section><nav aria-label="Страницы">{{if .Previous}}<a href="?page={{.Previous}}">← Назад</a>{{end}} <span>Страница {{.Page}}</span> {{if .Next}}<a href="?page={{.Next}}">Дальше →</a>{{end}}</nav></main>`))
+var collectionSSRContent = template.Must(template.New("collection-content").Funcs(template.FuncMap{"urlquery": url.QueryEscape}).Parse(`<main style="max-width:1000px;margin:0 auto;padding:32px 22px;color:#eee;font:16px/1.7 system-ui,sans-serif"><header><a href="/" style="color:#f3cf82;text-decoration:none">✦ Галактика юмора</a></header><h1>{{.Title}}</h1><p>{{.Description}}</p><p>{{.Intro}}</p><section><ul>{{range .Jokes}}<li>{{if .IsAdult}}<strong style="color:#ff9aaf">18+ · Для взрослых</strong> {{end}}<a href="/joke/{{.ID}}">{{.Text}}</a><small> · <a href="/user/{{.Author.ID}}">{{.Author.Username}}</a> · <a href="/cluster/{{.Cluster.Slug}}">{{.Cluster.Name}}</a>{{range .Triggers}} · <a href="/tag/{{urlquery .}}">#{{.}}</a>{{end}}</small></li>{{else}}<li>В этой подборке пока нет шуток.</li>{{end}}</ul></section><nav aria-label="Страницы">{{if .Previous}}<a href="?page={{.Previous}}">← Назад</a>{{end}} <span>Страница {{.Page}}</span> {{if .Next}}<a href="?page={{.Next}}">Дальше →</a>{{end}}</nav></main>`))
 
-var profileSSRContent = template.Must(template.New("profile-content").Parse(`<main style="max-width:1000px;margin:0 auto;padding:32px 22px;color:#eee;font:16px/1.7 system-ui,sans-serif"><header><a href="/" style="color:#f3cf82;text-decoration:none">✦ Галактика юмора</a></header><h1>{{.User.Username}}</h1><p>{{.User.Bio}}</p><p>{{.Count}} шуток · {{.Likes}} лайков · Автор с {{.Joined}}</p><h2>Публикации автора</h2><ul>{{range .Jokes}}<li><a href="/joke/{{.ID}}">{{.Text}}</a> · <a href="/cluster/{{.Cluster.Slug}}">{{.Cluster.Name}}</a></li>{{else}}<li>Публикаций пока нет.</li>{{end}}</ul><nav><a href="/">Исследовать галактику</a></nav></main>`))
+var profileSSRContent = template.Must(template.New("profile-content").Parse(`<main style="max-width:1000px;margin:0 auto;padding:32px 22px;color:#eee;font:16px/1.7 system-ui,sans-serif"><header><a href="/" style="color:#f3cf82;text-decoration:none">✦ Галактика юмора</a></header><h1>{{.User.Username}}</h1><p>{{.User.Bio}}</p><p>{{.Count}} шуток · {{.Likes}} лайков · Автор с {{.Joined}}</p><h2>Публикации автора</h2><ul>{{range .Jokes}}<li>{{if .IsAdult}}<strong style="color:#ff9aaf">18+ · Для взрослых</strong> {{end}}<a href="/joke/{{.ID}}">{{.Text}}</a> · <a href="/cluster/{{.Cluster.Slug}}">{{.Cluster.Name}}</a></li>{{else}}<li>Публикаций пока нет.</li>{{end}}</ul><nav><a href="/">Исследовать галактику</a></nav></main>`))
 
 func (s *Server) pageAssets() (template.HTML, template.HTML) {
 	index, err := os.ReadFile(filepath.Join(s.frontendDist(), "index.html"))
@@ -62,17 +63,20 @@ func (s *Server) renderSEO(w http.ResponseWriter, title, description, path strin
 	}
 	data := seoPageData{Title: title, Description: description, Canonical: s.cfg.SiteURL + path, Content: body, Styles: styles, Scripts: scripts, JSONLD: structured}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "private, no-store")
 	w.Header().Set("X-Robots-Tag", "index, follow")
 	_ = seoPageTemplate.Execute(w, data)
 }
 
 func (s *Server) handleSSRJoke(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
 	id := parseID(r.PathValue("id"))
+	allowAdult := s.canViewAdultJokes(r)
 	joke, ok := s.getJoke(r.Context(), id)
-	if !ok { http.NotFound(w, r); return }
+	if !ok || !canViewJoke(joke, allowAdult) { http.NotFound(w, r); return }
 	vector := vectorFromBytes(joke.Embedding)
 	if vector == nil { s.mu.RLock(); vector = append([]float32(nil), s.vectors[id]...); s.mu.RUnlock() }
-	similar := s.nearestJokes(vector, 4, joke.ID)
+	similar := s.nearestJokesWithAdult(vector, 4, joke.ID, allowAdult)
 	var body strings.Builder
 	_ = jokeSSRContent.Execute(&body, struct { Joke Joke; Similar []Joke }{joke, similar})
 	title := joke.Text
@@ -92,7 +96,7 @@ func (s *Server) handleSSRCluster(w http.ResponseWriter, r *http.Request) {
 	for _, candidate := range s.clusterList() { if candidate.Slug == slug { cluster = candidate; break } }
 	if cluster.Slug == "" { http.NotFound(w, r); return }
 	page := queryPage(r)
-	items, hasMore := s.listJokes(r.Context(), page, 20, slug, "", "", "newest", false, 0, false, maxPublicJokePageLimit)
+	items, hasMore := s.listJokesWithAdult(r.Context(), page, 20, slug, "", "", "newest", false, 0, false, maxPublicJokePageLimit, s.canViewAdultJokes(r))
 	next, previous := 0, 0
 	if hasMore { next = page + 1 }
 	if page > 1 { previous = page - 1 }
@@ -107,7 +111,7 @@ func (s *Server) handleSSRTag(w http.ResponseWriter, r *http.Request) {
 	tag := r.PathValue("tag")
 	if strings.TrimSpace(tag) == "" { http.NotFound(w, r); return }
 	page := queryPage(r)
-	items, hasMore := s.listJokes(r.Context(), page, 20, "", tag, "", "newest", false, 0, false, maxPublicJokePageLimit)
+	items, hasMore := s.listJokesWithAdult(r.Context(), page, 20, "", tag, "", "newest", false, 0, false, maxPublicJokePageLimit, s.canViewAdultJokes(r))
 	next, previous := 0, 0
 	if hasMore { next = page + 1 }; if page > 1 { previous = page - 1 }
 	description := "Русские шутки по смысловому тегу «" + tag + "». Найдите каламбуры, истории и наблюдения на эту тему."
@@ -122,7 +126,7 @@ func (s *Server) handleSSRUser(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	user, ok := s.getPublicUser(r.Context(), id)
 	if !ok { http.NotFound(w, r); return }
-	items, _ := s.listJokes(r.Context(), 1, 100, "", "", id, "newest", false, 0, false, maxPublicJokePageLimit)
+	items, _ := s.listJokesWithAdult(r.Context(), 1, 100, "", "", id, "newest", false, 0, false, maxPublicJokePageLimit, s.canViewAdultJokes(r))
 	likes := 0
 	for _, joke := range items { likes += joke.LikesCount }
 	joined := russianMonth(user.CreatedAt)
@@ -138,14 +142,16 @@ func (s *Server) handleSSRUser(w http.ResponseWriter, r *http.Request) {
 func (s *Server) getPublicUser(ctx context.Context, rawID string) (User, bool) {
 	if s.db != nil {
 		var user User
-		err := s.db.QueryRowContext(ctx, `SELECT id,COALESCE(yandex_id,''),email,username,avatar_url,bio,role,standup_credits,onboarding_completed,created_at FROM users WHERE id::text=$1`, rawID).Scan(&user.ID,&user.YandexID,&user.Email,&user.Username,&user.AvatarURL,&user.Bio,&user.Role,&user.StandupCredits,&user.OnboardingCompleted,&user.CreatedAt)
-		if err == nil { return user, true }
+		var birthDate sql.NullTime
+		err := s.db.QueryRowContext(ctx, `SELECT id,COALESCE(yandex_id,''),email,username,avatar_url,bio,role,standup_credits,onboarding_completed,birth_date,created_at FROM users WHERE id::text=$1`, rawID).Scan(&user.ID,&user.YandexID,&user.Email,&user.Username,&user.AvatarURL,&user.Bio,&user.Role,&user.StandupCredits,&user.OnboardingCompleted,&birthDate,&user.CreatedAt)
+		if err == nil { user.BirthDate = birthDateFromSQL(birthDate); return user.withComputedAge(time.Now().UTC()), true }
 		return User{}, false
 	}
 	id := parseID(rawID)
 	s.mu.RLock(); defer s.mu.RUnlock()
 	user, ok := s.users[id]
-	return user, ok
+	if !ok { return User{}, false }
+	return user.withComputedAge(time.Now().UTC()), true
 }
 
 func russianMonth(value time.Time) string {
@@ -165,13 +171,13 @@ func (s *Server) handleSitemap(w http.ResponseWriter, r *http.Request) {
 	add("/", time.Now().UTC().Format("2006-01-02"))
 	for _, cluster := range s.clusterList() { add("/cluster/"+url.PathEscape(cluster.Slug), "") }
 	if s.db != nil {
-		rows, err := s.db.QueryContext(r.Context(), `SELECT id,created_at FROM jokes ORDER BY id`)
+		rows, err := s.db.QueryContext(r.Context(), `SELECT id,created_at FROM jokes WHERE is_adult=FALSE ORDER BY id`)
 		if err == nil { for rows.Next() { var id int64; var created time.Time; if rows.Scan(&id,&created) == nil { add("/joke/"+strconv.FormatInt(id,10), created.UTC().Format("2006-01-02")) } }; rows.Close() }
 		userRows, err := s.db.QueryContext(r.Context(), `SELECT id,created_at FROM users ORDER BY id`)
 		if err == nil { for userRows.Next() { var id int64; var created time.Time; if userRows.Scan(&id,&created) == nil { add("/user/"+strconv.FormatInt(id,10), created.UTC().Format("2006-01-02")) } }; userRows.Close() }
 	} else {
 		s.mu.RLock()
-		for id, joke := range s.jokes { add("/joke/"+strconv.FormatInt(id,10), joke.CreatedAt.UTC().Format("2006-01-02")) }
+		for id, joke := range s.jokes { if !joke.IsAdult { add("/joke/"+strconv.FormatInt(id,10), joke.CreatedAt.UTC().Format("2006-01-02")) } }
 		for id, user := range s.users { add("/user/"+strconv.FormatInt(id,10), user.CreatedAt.UTC().Format("2006-01-02")) }
 		s.mu.RUnlock()
 	}
@@ -185,7 +191,7 @@ func (s *Server) handleSitemap(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) popularTagList(limit int) []string {
 	counts := map[string]int{}
-	s.mu.RLock(); for _, joke := range s.jokes { for _, tag := range joke.Triggers { counts[tag]++ } }; s.mu.RUnlock()
+	s.mu.RLock(); for _, joke := range s.jokes { if joke.IsAdult { continue }; for _, tag := range joke.Triggers { counts[tag]++ } }; s.mu.RUnlock()
 	tags := make([]string, 0, len(counts)); for tag := range counts { tags = append(tags, tag) }
 	// A modest deterministic cap prevents a pathological tag list in the sitemap.
 	if len(tags) > limit { tags = tags[:limit] }

@@ -21,6 +21,7 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /api/jokes/{id}", s.handleGetJoke)
 	mux.HandleFunc("POST /api/jokes/analyze", s.handleAnalyzeJoke)
 	mux.HandleFunc("POST /api/jokes", s.handleCreateJoke)
+	mux.HandleFunc("PATCH /api/jokes/{id}", s.handleUpdateOwnJoke)
 	mux.HandleFunc("POST /api/jokes/{id}/like", s.handleLike)
 	mux.HandleFunc("POST /api/jokes/{id}/favorite", s.handleFavorite)
 	mux.HandleFunc("GET /api/search", s.handleSearch)

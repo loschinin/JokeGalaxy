@@ -5,6 +5,7 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -61,21 +62,32 @@ func (s *Server) userFromRequest(r *http.Request) (User, bool) {
 	if err != nil { return User{}, false }
 	if s.db != nil {
 		var user User
-		err := s.db.QueryRowContext(r.Context(), `SELECT id, COALESCE(yandex_id,''), email, username, avatar_url, bio, role, standup_credits, onboarding_completed, created_at FROM users WHERE id = $1`, id).Scan(
-			&user.ID, &user.YandexID, &user.Email, &user.Username, &user.AvatarURL, &user.Bio, &user.Role, &user.StandupCredits, &user.OnboardingCompleted, &user.CreatedAt)
-		if err == nil { return user, true }
+		var birthDate sql.NullTime
+		err := s.db.QueryRowContext(r.Context(), `SELECT id, COALESCE(yandex_id,''), email, username, avatar_url, bio, role, standup_credits, onboarding_completed, birth_date, created_at FROM users WHERE id = $1`, id).Scan(
+			&user.ID, &user.YandexID, &user.Email, &user.Username, &user.AvatarURL, &user.Bio, &user.Role, &user.StandupCredits, &user.OnboardingCompleted, &birthDate, &user.CreatedAt)
+		if err == nil { user.BirthDate = birthDateFromSQL(birthDate); return user.withComputedAge(time.Now().UTC()), true }
 		return User{}, false
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	user, exists := s.users[id]
-	return user, exists
+	if !exists { return User{}, false }
+	return user.withComputedAge(time.Now().UTC()), true
 }
 
 func (s *Server) currentUserID(r *http.Request) int64 {
 	user, ok := s.userFromRequest(r)
 	if !ok { return 0 }
 	return user.ID
+}
+
+func (s *Server) canViewAdultJokes(r *http.Request) bool {
+	user, ok := s.userFromRequest(r)
+	return !ok || user.canViewAdultJokes()
+}
+
+func canViewJoke(joke Joke, allowAdult bool) bool {
+	return !joke.IsAdult || allowAdult
 }
 
 func (s *Server) requireUser(w http.ResponseWriter, r *http.Request) (User, bool) {
@@ -156,6 +168,7 @@ func (s *Server) yandexCallback(w http.ResponseWriter, r *http.Request) {
 		DisplayName string `json:"display_name"`
 		RealName string `json:"real_name"`
 		AvatarID string `json:"default_avatar_id"`
+		Birthday string `json:"birthday"`
 	}
 	if profileResponse.StatusCode < 200 || profileResponse.StatusCode >= 300 || json.NewDecoder(profileResponse.Body).Decode(&profile) != nil || profile.ID == "" {
 		http.Error(w, "Не удалось прочитать профиль Яндекса.", http.StatusBadGateway)
@@ -167,38 +180,75 @@ func (s *Server) yandexCallback(w http.ResponseWriter, r *http.Request) {
 	if username == "" { username = "Пользователь" }
 	avatar := ""
 	if profile.AvatarID != "" { avatar = "https://avatars.yandex.net/get-yapic/" + url.PathEscape(profile.AvatarID) + "/islands-200" }
-	user, err := s.upsertYandexUser(ctx, profile.ID, profile.DefaultEmail, username, avatar)
+	var birthDate *time.Time
+	if parsedBirthDate, ok := birthDateFromYandexBirthday(profile.Birthday, time.Now().UTC()); ok { birthDate = &parsedBirthDate }
+	user, err := s.upsertYandexUser(ctx, profile.ID, profile.DefaultEmail, username, avatar, birthDate)
 	if err != nil { http.Error(w, "Не удалось сохранить профиль. Попробуйте позже.", http.StatusInternalServerError); return }
 	jwt := s.signToken(user)
 	http.SetCookie(w, &http.Cookie{Name: "jg_session", Value: jwt, Path: "/", HttpOnly: true, Secure: s.secureCookie(r), SameSite: http.SameSiteLaxMode, MaxAge: int((7 * 24 * time.Hour).Seconds())})
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
-func (s *Server) upsertYandexUser(ctx context.Context, yandexID, email, username, avatar string) (User, error) {
+func birthDateFromYandexBirthday(value string, today time.Time) (time.Time, bool) {
+	birthDate, err := time.Parse("2006-01-02", strings.TrimSpace(value))
+	if err != nil { return time.Time{}, false }
+	birthDate = dateOnly(birthDate)
+	if _, ok := ageFromBirthDate(&birthDate, today); !ok { return time.Time{}, false }
+	return birthDate, true
+}
+
+func dateOnly(value time.Time) time.Time {
+	return time.Date(value.Year(), value.Month(), value.Day(), 0, 0, 0, 0, time.UTC)
+}
+
+func ageFromBirthDate(birthDate *time.Time, today time.Time) (int, bool) {
+	if birthDate == nil { return 0, false }
+	today = dateOnly(today.UTC())
+	birthday := dateOnly(*birthDate)
+	if birthday.After(today) { return 0, false }
+	age := today.Year() - birthday.Year()
+	if today.Month() < birthday.Month() || (today.Month() == birthday.Month() && today.Day() < birthday.Day()) { age-- }
+	if age < 0 || age > 130 { return 0, false }
+	return age, true
+}
+
+func birthDateFromSQL(value sql.NullTime) *time.Time {
+	if !value.Valid { return nil }
+	birthDate := dateOnly(value.Time)
+	return &birthDate
+}
+
+func (s *Server) upsertYandexUser(ctx context.Context, yandexID, email, username, avatar string, birthDate *time.Time) (User, error) {
 	if s.db != nil {
 		var user User
+		var storedBirthDate sql.NullTime
 		err := s.db.QueryRowContext(ctx, `
-INSERT INTO users (yandex_id, email, username, avatar_url)
-VALUES ($1, $2, $3, $4)
-ON CONFLICT (yandex_id) DO UPDATE SET email = EXCLUDED.email, username = EXCLUDED.username, avatar_url = EXCLUDED.avatar_url
-RETURNING id, yandex_id, email, username, avatar_url, bio, role, standup_credits, onboarding_completed, created_at`, yandexID, email, username, avatar).Scan(
-			&user.ID, &user.YandexID, &user.Email, &user.Username, &user.AvatarURL, &user.Bio, &user.Role, &user.StandupCredits, &user.OnboardingCompleted, &user.CreatedAt)
-		return user, err
+INSERT INTO users (yandex_id, email, username, avatar_url, birth_date)
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (yandex_id) DO UPDATE SET email = EXCLUDED.email, username = EXCLUDED.username, avatar_url = EXCLUDED.avatar_url, birth_date = COALESCE(EXCLUDED.birth_date, users.birth_date)
+RETURNING id, yandex_id, email, username, avatar_url, bio, role, standup_credits, onboarding_completed, birth_date, created_at`, yandexID, email, username, avatar, birthDate).Scan(
+			&user.ID, &user.YandexID, &user.Email, &user.Username, &user.AvatarURL, &user.Bio, &user.Role, &user.StandupCredits, &user.OnboardingCompleted, &storedBirthDate, &user.CreatedAt)
+		if err != nil { return User{}, err }
+		user.BirthDate = birthDateFromSQL(storedBirthDate)
+		return user.withComputedAge(time.Now().UTC()), nil
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if id, ok := s.yandexUsers[yandexID]; ok {
 		user := s.users[id]
 		user.Email, user.Username, user.AvatarURL = email, username, avatar
+		if birthDate != nil { storedBirthDate := dateOnly(*birthDate); user.BirthDate = &storedBirthDate }
+		user.Age = 0
 		s.users[id] = user
-		return user, nil
+		return user.withComputedAge(time.Now().UTC()), nil
 	}
 	id := s.nextUserID
 	s.nextUserID++
 	user := User{ID: id, YandexID: yandexID, Email: email, Username: username, AvatarURL: avatar, Role: "user", StandupCredits: 50, CreatedAt: time.Now()}
+	if birthDate != nil { storedBirthDate := dateOnly(*birthDate); user.BirthDate = &storedBirthDate }
 	s.users[id] = user
 	s.yandexUsers[yandexID] = id
-	return user, nil
+	return user.withComputedAge(time.Now().UTC()), nil
 }
 
 func (s *Server) refreshUserCredits(ctx context.Context, userID int64) (int, error) {

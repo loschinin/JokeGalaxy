@@ -358,6 +358,9 @@ a { color: inherit; text-decoration: none; }
 .joke-card-top .author-line { min-width: 0; }
 .cluster-badge { max-width: 45%; overflow: hidden; display: inline-flex; align-items: center; gap: 6px; padding: 5px 7px; border: 1px solid color-mix(in srgb, var(--cluster-color) 22%, transparent); border-radius: 5px; color: color-mix(in srgb, var(--cluster-color) 76%, #fff); background: color-mix(in srgb, var(--cluster-color) 6%, transparent); font-size: 7px; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 .cluster-badge .cluster-dot { width: 5px; height: 5px; }
+.joke-card-badges { min-width: 0; max-width: 52%; display: flex; align-items: center; justify-content: flex-end; gap: 5px; }
+.adult-badge { display: inline-flex; flex: 0 0 auto; align-items: center; padding: 3px 6px; border: 1px solid rgba(255,116,145,.31); border-radius: 5px; color: #ff9aaf; background: rgba(255,92,128,.08); font-size: 7px; font-weight: 700; letter-spacing: .35px; line-height: 1.2; }
+.joke-card-badges .cluster-badge { max-width: 100%; }
 .joke-text-button { display: block; width: 100%; margin: 15px 0 0; padding: 0; border: 0; background: transparent; text-align: left; cursor: pointer; }
 .joke-copy { display: -webkit-box; overflow: hidden; margin: 0; color: #e2e1ee; font-family: 'Manrope', sans-serif; font-size: 12px; line-height: 1.72; font-weight: 500; white-space: pre-line; -webkit-line-clamp: 4; -webkit-box-orient: vertical; }
 .joke-text-button:hover .joke-copy { color: #ffe0a1; }
@@ -372,6 +375,7 @@ a { color: inherit; text-decoration: none; }
 .like-action.is-active { color: #ff88a6; }
 .save-action { color: var(--gold); }
 .card-right-actions { display: flex; align-items: center; gap: 9px; }
+.card-edit { padding: 0; border: 0; color: #a99bde; background: transparent; font-size: 8px; cursor: pointer; white-space: nowrap; }.card-edit:hover { color: var(--gold); }
 .card-share { display: grid; place-items: center; padding: 2px; border: 0; color: #737892; background: transparent; cursor: pointer; }
 .card-share:hover { color: #c3b6f5; }
 .joke-card-compact { padding: 12px 12px 9px; }
@@ -666,6 +670,11 @@ a { color: inherit; text-decoration: none; }
 .select-wrap select { flex: 1; appearance: none; height: 100%; border: 0; outline: 0; color: #d8d7e5; background: transparent; font-size: 9px; cursor: pointer; }.select-wrap select option { background: #14172a; }
 .select-wrap > svg { color: #777c95; pointer-events: none; }
 .cluster-description { margin: 6px 0 0; color: #737894; font-size: 8px; }
+.adult-flag-option { display: flex; align-items: flex-start; gap: 9px; margin-top: 14px; padding: 10px; border: 1px solid rgba(255,116,145,.2); border-radius: 7px; background: rgba(255,92,128,.035); cursor: pointer; }
+.adult-flag-option input { width: 14px; height: 14px; flex: 0 0 auto; margin: 1px 0 0; accent-color: #f27491; }
+.adult-flag-option span { display: flex; flex-direction: column; gap: 4px; }
+.adult-flag-option b { color: #e6afba; font-size: 9px; font-weight: 600; }
+.adult-flag-option small { color: #8c7c91; font-size: 8px; line-height: 1.5; }
 .draft-trigger-wrap { margin-top: 13px; }.draft-trigger-wrap .field-label { margin: 0 0 7px; }
 .draft-triggers { display: flex; flex-wrap: wrap; gap: 5px; }
 .draft-triggers > span { display: inline-flex; align-items: center; gap: 5px; padding: 5px 7px; border: 1px solid rgba(169,149,255,.16); border-radius: 5px; color: #b4a5ec; background: rgba(169,149,255,.05); font-size: 8px; }

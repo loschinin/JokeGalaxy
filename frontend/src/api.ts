@@ -48,8 +48,15 @@ export async function analyzeJoke(text: string): Promise<{ triggers: string[]; c
   return getJSON('/api/jokes/analyze', { method: 'POST', body: JSON.stringify({ text }) });
 }
 
-export async function submitJoke(text: string, cluster: string, triggers: string[]): Promise<Joke> {
-  return getJSON('/api/jokes', { method: 'POST', body: JSON.stringify({ text, cluster, triggers }) });
+export async function submitJoke(text: string, cluster: string, triggers: string[], isAdult = false): Promise<Joke> {
+  return getJSON('/api/jokes', { method: 'POST', body: JSON.stringify({ text, cluster, triggers, is_adult: isAdult }) });
+}
+
+export async function updateJoke(id: string, input: { text: string; cluster: string; triggers: string[]; isAdult: boolean }): Promise<Joke> {
+  return getJSON(`/api/jokes/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ text: input.text, cluster: input.cluster, triggers: input.triggers, is_adult: input.isAdult }),
+  });
 }
 
 export async function toggleJokeAction(id: string, action: 'like' | 'favorite'): Promise<void> {
