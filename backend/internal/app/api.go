@@ -37,7 +37,7 @@ func (s *Server) handleJokesList(w http.ResponseWriter, r *http.Request, include
 	author := query.Get("author")
 	favoritesOnly := query.Get("favorites") == "true" || query.Get("only_favorites") == "true"
 	viewer, authenticated := s.userFromRequest(r)
-	userID, allowAdult := int64(0), false
+	userID, allowAdult := int64(0), true
 	if authenticated { userID, allowAdult = viewer.ID, viewer.canViewAdultJokes() }
 	items, hasMore := s.listJokesWithAdult(r.Context(), page, limit, cluster, trigger, author, query.Get("sort"), favoritesOnly, userID, includeDuplicates, maxLimit, allowAdult)
 	s.populateJokeRelations(r.Context(), items, userID)

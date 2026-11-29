@@ -84,7 +84,7 @@ func TestUserAgeIsComputedDynamicallyFromBirthDate(t *testing.T) {
 	}
 }
 
-func TestAdultJokesAreHiddenAcrossPublicListSearchAndDetails(t *testing.T) {
+func TestAnonymousCanViewAdultJokesWhileKnownMinorsCannotAcrossPublicListSearchAndDetails(t *testing.T) {
 	server := newAdultTestServer(t)
 	server.users[1] = testUserAtAge(1, "Несовершеннолетний", "user", 17)
 	server.users[2] = testUserAtAge(2, "Совершеннолетний", "user", 18)
@@ -95,10 +95,11 @@ func TestAdultJokesAreHiddenAcrossPublicListSearchAndDetails(t *testing.T) {
 	server.cacheJoke(Joke{ID: "2", Text: "safe public phrase", Triggers: []string{"safephrase"}, Cluster: cluster, Author: Author{ID: "9", Username: "Автор"}, UserID: 9, CreatedAt: time.Now()})
 
 	for _, test := range []struct {
-		name   string
-		userID int64
+		name       string
+		userID     int64
+		allowAdult bool
 	}{
-		{name: "anonymous"},
+		{name: "anonymous", allowAdult: true},
 		{name: "minor", userID: 1},
 		{name: "known age zero", userID: 4},
 	} {
@@ -116,8 +117,12 @@ func TestAdultJokesAreHiddenAcrossPublicListSearchAndDetails(t *testing.T) {
 			if err := json.Unmarshal(list.Body.Bytes(), &payload); err != nil {
 				t.Fatalf("decode list: %v", err)
 			}
-			if len(payload.Jokes) != 1 || payload.Jokes[0].ID != "2" {
-				t.Fatalf("public list exposed adult joke: %#v", payload.Jokes)
+			if test.allowAdult {
+				if len(payload.Jokes) != 2 {
+					t.Fatalf("anonymous list has %d jokes, want adult and safe jokes", len(payload.Jokes))
+				}
+			} else if len(payload.Jokes) != 1 || payload.Jokes[0].ID != "2" {
+				t.Fatalf("public list exposed adult joke to a known minor: %#v", payload.Jokes)
 			}
 
 			search := adultTestRequest(server, http.MethodGet, "/api/search?q=secretadult&mode=text", "", test.userID)
@@ -128,13 +133,21 @@ func TestAdultJokesAreHiddenAcrossPublicListSearchAndDetails(t *testing.T) {
 			if err := json.Unmarshal(search.Body.Bytes(), &result); err != nil {
 				t.Fatalf("decode search: %v", err)
 			}
-			if len(result.Results) != 0 {
-				t.Fatalf("search exposed adult jokes: %#v", result.Results)
+			if test.allowAdult {
+				if len(result.Results) != 1 || result.Results[0].ID != "1" {
+					t.Fatalf("anonymous search did not include the adult joke: %#v", result.Results)
+				}
+			} else if len(result.Results) != 0 {
+				t.Fatalf("search exposed adult jokes to a known minor: %#v", result.Results)
 			}
 
 			detail := adultTestRequest(server, http.MethodGet, "/api/jokes/1", "", test.userID)
-			if detail.Code != http.StatusNotFound {
-				t.Fatalf("adult joke detail status = %d, want 404", detail.Code)
+			wantDetailStatus := http.StatusNotFound
+			if test.allowAdult {
+				wantDetailStatus = http.StatusOK
+			}
+			if detail.Code != wantDetailStatus {
+				t.Fatalf("adult joke detail status = %d, want %d", detail.Code, wantDetailStatus)
 			}
 			edit := adultTestRequest(server, http.MethodPatch, "/api/jokes/1", `{"is_adult":false}`, test.userID)
 			wantEditStatus := http.StatusNotFound
@@ -145,8 +158,15 @@ func TestAdultJokesAreHiddenAcrossPublicListSearchAndDetails(t *testing.T) {
 				t.Fatalf("edit of adult joke status = %d, want %d", edit.Code, wantEditStatus)
 			}
 			ssr := adultTestRequest(server, http.MethodGet, "/joke/1", "", test.userID)
-			if ssr.Code != http.StatusNotFound {
-				t.Fatalf("adult SSR detail status = %d, want 404", ssr.Code)
+			wantSSRStatus := http.StatusNotFound
+			if test.allowAdult {
+				wantSSRStatus = http.StatusOK
+				if !strings.Contains(ssr.Body.String(), "18+ · Для взрослых") {
+					t.Fatal("anonymous SSR detail did not show the 18+ warning")
+				}
+			}
+			if ssr.Code != wantSSRStatus {
+				t.Fatalf("adult SSR detail status = %d, want %d", ssr.Code, wantSSRStatus)
 			}
 		})
 	}
@@ -238,7 +258,7 @@ func TestUnknownAgeUserCanViewAdultJokes(t *testing.T) {
 	}
 }
 
-func TestAdultContentIsFilteredFromMapCollectionsAndSEO(t *testing.T) {
+func TestAnonymousCanViewAdultContentWhileMinorsAreFilteredFromMapCollectionsAndSEO(t *testing.T) {
 	server := newAdultTestServer(t)
 	server.users[1] = testUserAtAge(1, "Несовершеннолетний", "user", 17)
 	server.users[2] = testUserAtAge(2, "Совершеннолетний", "user", 18)
@@ -248,10 +268,11 @@ func TestAdultContentIsFilteredFromMapCollectionsAndSEO(t *testing.T) {
 	server.cacheJoke(Joke{ID: "2", Text: "safe collection phrase", Triggers: []string{"safecollection"}, Cluster: cluster, Author: Author{ID: "9", Username: "Автор"}, UserID: 9, CreatedAt: time.Now()})
 
 	for _, test := range []struct {
-		name   string
-		userID int64
+		name       string
+		userID     int64
+		allowAdult bool
 	}{
-		{name: "anonymous"},
+		{name: "anonymous", allowAdult: true},
 		{name: "minor", userID: 1},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -262,13 +283,17 @@ func TestAdultContentIsFilteredFromMapCollectionsAndSEO(t *testing.T) {
 			if err := json.Unmarshal(mapResponse.Body.Bytes(), &mapPayload); err != nil {
 				t.Fatalf("decode map response: %v", err)
 			}
-			if len(mapPayload.Jokes) != 1 || mapPayload.Jokes[0].ID != "2" {
-				t.Fatalf("map exposed adult content: %#v", mapPayload.Jokes)
+			if test.allowAdult {
+				if len(mapPayload.Jokes) != 2 {
+					t.Fatalf("anonymous map has %d jokes, want adult and safe jokes", len(mapPayload.Jokes))
+				}
+			} else if len(mapPayload.Jokes) != 1 || mapPayload.Jokes[0].ID != "2" {
+				t.Fatalf("map exposed adult content to a known minor: %#v", mapPayload.Jokes)
 			}
 
 			triggers := adultTestRequest(server, http.MethodGet, "/api/triggers", "", test.userID)
-			if strings.Contains(triggers.Body.String(), "adultonlytag") {
-				t.Fatalf("popular triggers exposed adult-only tag: %s", triggers.Body.String())
+			if gotAdultTag := strings.Contains(triggers.Body.String(), "adultonlytag"); gotAdultTag != test.allowAdult {
+				t.Fatalf("adult-only tag visibility = %t, want %t: %s", gotAdultTag, test.allowAdult, triggers.Body.String())
 			}
 			for _, path := range []string{"/cluster/puns", "/tag/adultonlytag", "/user/9"} {
 				response := adultTestRequest(server, http.MethodGet, path, "", test.userID)
@@ -278,8 +303,14 @@ func TestAdultContentIsFilteredFromMapCollectionsAndSEO(t *testing.T) {
 				if got := response.Header().Get("Cache-Control"); got != "private, no-store" {
 					t.Errorf("GET %s Cache-Control = %q, want private, no-store", path, got)
 				}
-				if strings.Contains(response.Body.String(), "private adult collection phrase") {
-					t.Errorf("GET %s exposed adult content in SSR HTML", path)
+				gotAdultJoke := strings.Contains(response.Body.String(), "private adult collection phrase")
+				gotWarning := strings.Contains(response.Body.String(), "18+ · Для взрослых")
+				if test.allowAdult {
+					if !gotAdultJoke || !gotWarning {
+						t.Errorf("GET %s did not show the adult joke with its 18+ warning", path)
+					}
+				} else if gotAdultJoke || gotWarning {
+					t.Errorf("GET %s exposed adult content or its warning in SSR HTML", path)
 				}
 			}
 		})

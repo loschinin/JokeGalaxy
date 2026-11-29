@@ -83,7 +83,7 @@ func (s *Server) currentUserID(r *http.Request) int64 {
 
 func (s *Server) canViewAdultJokes(r *http.Request) bool {
 	user, ok := s.userFromRequest(r)
-	return ok && user.canViewAdultJokes()
+	return !ok || user.canViewAdultJokes()
 }
 
 func canViewJoke(joke Joke, allowAdult bool) bool {
