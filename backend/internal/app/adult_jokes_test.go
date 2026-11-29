@@ -88,6 +88,8 @@ func TestAdultJokesAreHiddenAcrossPublicListSearchAndDetails(t *testing.T) {
 	server := newAdultTestServer(t)
 	server.users[1] = testUserAtAge(1, "Несовершеннолетний", "user", 17)
 	server.users[2] = testUserAtAge(2, "Совершеннолетний", "user", 18)
+	today := dateOnly(time.Now().UTC())
+	server.users[4] = User{ID: 4, Username: "Младше года", Role: "user", BirthDate: &today}
 	cluster := server.clusters["puns"]
 	server.cacheJoke(Joke{ID: "1", Text: "secret adult phrase", Triggers: []string{"secretadult"}, Cluster: cluster, Author: Author{ID: "9", Username: "Автор"}, UserID: 9, IsAdult: true, CreatedAt: time.Now()})
 	server.cacheJoke(Joke{ID: "2", Text: "safe public phrase", Triggers: []string{"safephrase"}, Cluster: cluster, Author: Author{ID: "9", Username: "Автор"}, UserID: 9, CreatedAt: time.Now()})
@@ -98,6 +100,7 @@ func TestAdultJokesAreHiddenAcrossPublicListSearchAndDetails(t *testing.T) {
 	}{
 		{name: "anonymous"},
 		{name: "minor", userID: 1},
+		{name: "known age zero", userID: 4},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			list := adultTestRequest(server, http.MethodGet, "/api/jokes?page=1&limit=50", "", test.userID)
@@ -176,6 +179,65 @@ func TestAdultJokesAreHiddenAcrossPublicListSearchAndDetails(t *testing.T) {
 	}
 }
 
+func TestUnknownAgeUserCanViewAdultJokes(t *testing.T) {
+	server := newAdultTestServer(t)
+	server.users[3] = User{ID: 3, Username: "Возраст не указан", Role: "user"}
+	server.users[9] = User{ID: 9, Username: "Автор", Role: "user"}
+	cluster := server.clusters["puns"]
+	server.cacheJoke(Joke{ID: "1", Text: "adult joke visible with warning", Triggers: []string{"unknownageadult"}, Cluster: cluster, Author: Author{ID: "9", Username: "Автор"}, UserID: 9, IsAdult: true, CreatedAt: time.Now()})
+
+	list := adultTestRequest(server, http.MethodGet, "/api/jokes?page=1&limit=50", "", 3)
+	var payload struct {
+		Jokes []Joke `json:"jokes"`
+	}
+	if err := json.Unmarshal(list.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("decode unknown-age list: %v", err)
+	}
+	if len(payload.Jokes) != 1 || !payload.Jokes[0].IsAdult {
+		t.Fatalf("unknown-age user did not receive adult joke: %#v", payload.Jokes)
+	}
+	me := adultTestRequest(server, http.MethodGet, "/api/me", "", 3)
+	var mePayload struct {
+		User struct {
+			Age      int  `json:"age"`
+			AgeKnown bool `json:"age_known"`
+		} `json:"user"`
+	}
+	if err := json.Unmarshal(me.Body.Bytes(), &mePayload); err != nil {
+		t.Fatalf("decode current user with unknown age: %v", err)
+	}
+	if mePayload.User.Age != 0 || mePayload.User.AgeKnown {
+		t.Fatalf("unknown age API value = age %d, known %t; want zero and unknown", mePayload.User.Age, mePayload.User.AgeKnown)
+	}
+	mapResponse := adultTestRequest(server, http.MethodGet, "/api/map/jokes?page=1&limit=50", "", 3)
+	if mapResponse.Code != http.StatusOK || !strings.Contains(mapResponse.Body.String(), "adult joke visible with warning") {
+		t.Fatalf("unknown-age map did not include adult joke: status=%d body=%s", mapResponse.Code, mapResponse.Body.String())
+	}
+
+	detail := adultTestRequest(server, http.MethodGet, "/api/jokes/1", "", 3)
+	if detail.Code != http.StatusOK {
+		t.Fatalf("unknown-age detail status = %d, want 200", detail.Code)
+	}
+	search := adultTestRequest(server, http.MethodGet, "/api/search?q=unknownageadult&mode=text", "", 3)
+	if search.Code != http.StatusOK || !strings.Contains(search.Body.String(), "adult joke visible with warning") {
+		t.Fatalf("unknown-age search did not include adult joke: status=%d body=%s", search.Code, search.Body.String())
+	}
+	suggestions := adultTestRequest(server, http.MethodPost, "/api/standup/suggest-jokes", `{"story":"An adult joke visible with warning."}`, 3)
+	if suggestions.Code != http.StatusOK || !strings.Contains(suggestions.Body.String(), "adult joke visible with warning") {
+		t.Fatalf("unknown-age standup suggestions did not include adult joke: status=%d body=%s", suggestions.Code, suggestions.Body.String())
+	}
+	ssr := adultTestRequest(server, http.MethodGet, "/joke/1", "", 3)
+	if ssr.Code != http.StatusOK || !strings.Contains(ssr.Body.String(), "18+ · Для взрослых") {
+		t.Fatalf("unknown-age SSR detail is missing the 18+ warning: status=%d body=%s", ssr.Code, ssr.Body.String())
+	}
+	for _, path := range []string{"/cluster/puns", "/tag/unknownageadult", "/user/9"} {
+		response := adultTestRequest(server, http.MethodGet, path, "", 3)
+		if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "adult joke visible with warning") || !strings.Contains(response.Body.String(), "18+ · Для взрослых") {
+			t.Errorf("unknown-age SSR collection %s did not show the adult joke with its warning: status=%d body=%s", path, response.Code, response.Body.String())
+		}
+	}
+}
+
 func TestAdultContentIsFilteredFromMapCollectionsAndSEO(t *testing.T) {
 	server := newAdultTestServer(t)
 	server.users[1] = testUserAtAge(1, "Несовершеннолетний", "user", 17)
@@ -251,8 +313,8 @@ func TestYandexUserBirthdayIsStoredAndRetainedWhenUnavailable(t *testing.T) {
 		t.Fatalf("stored birth date = %v, want %s", user.BirthDate, birthday.Format("2006-01-02"))
 	}
 	wantAge, ok := ageFromBirthDate(&birthday, time.Now().UTC())
-	if !ok || user.Age != wantAge {
-		t.Fatalf("computed age = %d, valid=%t; want %d", user.Age, ok, wantAge)
+	if !ok || user.Age != wantAge || !user.AgeKnown {
+		t.Fatalf("computed age = %d, valid=%t, known=%t; want %d and known", user.Age, ok, user.AgeKnown, wantAge)
 	}
 
 	updated, err := server.upsertYandexUser(context.Background(), "yandex-1", "test@example.com", "Tester", "", nil)

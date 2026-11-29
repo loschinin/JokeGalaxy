@@ -390,7 +390,7 @@ export function Galaxy({
         <span className="galaxy-selected-cluster-label">КЛАСТЕР</span>
         <span className="galaxy-selected-cluster-name">{selectedJoke.cluster.name}</span>
       </div>
-      <p className="galaxy-selected-text">{selectedJoke.text}</p>
+      <p className="galaxy-selected-text">{selectedJoke.isAdult && <span className="adult-badge" aria-label="Для взрослых, 18+">18+</span>} {selectedJoke.text}</p>
     </div>}
     {fullscreenSupported && <button
       type="button"
