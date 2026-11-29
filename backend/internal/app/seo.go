@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"encoding/xml"
 	"html/template"
@@ -141,14 +142,16 @@ func (s *Server) handleSSRUser(w http.ResponseWriter, r *http.Request) {
 func (s *Server) getPublicUser(ctx context.Context, rawID string) (User, bool) {
 	if s.db != nil {
 		var user User
-		err := s.db.QueryRowContext(ctx, `SELECT id,COALESCE(yandex_id,''),email,username,avatar_url,bio,role,standup_credits,onboarding_completed,COALESCE(age,0),created_at FROM users WHERE id::text=$1`, rawID).Scan(&user.ID,&user.YandexID,&user.Email,&user.Username,&user.AvatarURL,&user.Bio,&user.Role,&user.StandupCredits,&user.OnboardingCompleted,&user.Age,&user.CreatedAt)
-		if err == nil { return user, true }
+		var birthDate sql.NullTime
+		err := s.db.QueryRowContext(ctx, `SELECT id,COALESCE(yandex_id,''),email,username,avatar_url,bio,role,standup_credits,onboarding_completed,birth_date,created_at FROM users WHERE id::text=$1`, rawID).Scan(&user.ID,&user.YandexID,&user.Email,&user.Username,&user.AvatarURL,&user.Bio,&user.Role,&user.StandupCredits,&user.OnboardingCompleted,&birthDate,&user.CreatedAt)
+		if err == nil { user.BirthDate = birthDateFromSQL(birthDate); return user.withComputedAge(time.Now().UTC()), true }
 		return User{}, false
 	}
 	id := parseID(rawID)
 	s.mu.RLock(); defer s.mu.RUnlock()
 	user, ok := s.users[id]
-	return user, ok
+	if !ok { return User{}, false }
+	return user.withComputedAge(time.Now().UTC()), true
 }
 
 func russianMonth(value time.Time) string {

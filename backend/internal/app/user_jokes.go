@@ -18,7 +18,7 @@ func (s *Server) handleUpdateOwnJoke(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	joke, exists := s.getJoke(r.Context(), id)
-	if !exists || !canViewJoke(joke, user.Age >= 18) {
+	if !exists || !canViewJoke(joke, user.isAdult()) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "Шутка не найдена."})
 		return
 	}

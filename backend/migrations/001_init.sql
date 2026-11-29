@@ -11,11 +11,13 @@ CREATE TABLE IF NOT EXISTS users (
     role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'admin')),
     standup_credits INTEGER NOT NULL DEFAULT 50 CHECK (standup_credits >= 0),
     onboarding_completed BOOLEAN NOT NULL DEFAULT FALSE,
-    age SMALLINT CHECK (age BETWEEN 0 AND 130),
+    birth_date DATE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 ALTER TABLE users ALTER COLUMN username SET DEFAULT '';
-ALTER TABLE users ADD COLUMN IF NOT EXISTS age SMALLINT CHECK (age BETWEEN 0 AND 130);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS birth_date DATE;
+-- A previously persisted age cannot be converted back into an exact birth date.
+ALTER TABLE users DROP COLUMN IF EXISTS age;
 
 CREATE TABLE IF NOT EXISTS clusters (
     id BIGSERIAL PRIMARY KEY,

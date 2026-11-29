@@ -50,9 +50,30 @@ type User struct {
 	Bio                 string    `json:"bio,omitempty"`
 	Role                string    `json:"role"`
 	StandupCredits      int       `json:"standup_credits"`
-	OnboardingCompleted bool      `json:"onboarding_completed"`
-	Age                 int       `json:"age,omitempty"`
-	CreatedAt           time.Time `json:"created_at"`
+	OnboardingCompleted bool       `json:"onboarding_completed"`
+	BirthDate           *time.Time `json:"-"`
+	Age                 int        `json:"age,omitempty"` // Derived from BirthDate on read; never persisted.
+	CreatedAt           time.Time  `json:"created_at"`
+}
+
+func (u User) ageAt(today time.Time) (int, bool) {
+	return ageFromBirthDate(u.BirthDate, today)
+}
+
+func (u User) isAdultAt(today time.Time) bool {
+	age, ok := u.ageAt(today)
+	return ok && age >= 18
+}
+
+func (u User) isAdult() bool {
+	return u.isAdultAt(time.Now().UTC())
+}
+
+func (u User) withComputedAge(today time.Time) User {
+	age, ok := u.ageAt(today)
+	if !ok { u.Age = 0; return u }
+	u.Age = age
+	return u
 }
 
 type SearchResponse struct {

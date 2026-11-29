@@ -18,6 +18,7 @@ export interface Author {
   createdAt?: string;
   jokesCount?: number;
   totalLikes?: number;
+  // API-computed from the private birth date; the database stores only that date.
   age?: number;
 }
 

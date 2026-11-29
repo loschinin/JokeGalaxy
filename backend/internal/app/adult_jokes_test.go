@@ -31,6 +31,20 @@ func adultTestRequest(server *Server, method, path, body string, userID int64) *
 	return response
 }
 
+func testBirthdayForAge(age int, today time.Time) time.Time {
+	today = dateOnly(today.UTC())
+	birthday := time.Date(today.Year()-age, today.Month(), today.Day(), 0, 0, 0, 0, time.UTC)
+	if birthday.After(today) {
+		birthday = birthday.AddDate(0, 0, -1)
+	}
+	return birthday
+}
+
+func testUserAtAge(id int64, username, role string, age int) User {
+	birthday := testBirthdayForAge(age, time.Now().UTC())
+	return User{ID: id, Username: username, Role: role, BirthDate: &birthday}
+}
+
 func TestAgeFromYandexBirthday(t *testing.T) {
 	today := time.Date(2026, time.November, 27, 0, 0, 0, 0, time.UTC)
 	for _, test := range []struct {
@@ -44,17 +58,36 @@ func TestAgeFromYandexBirthday(t *testing.T) {
 		{birthday: "not-a-date", wantOK: false},
 		{birthday: "", wantOK: false},
 	} {
-		gotAge, gotOK := ageFromYandexBirthday(test.birthday, today)
-		if gotAge != test.wantAge || gotOK != test.wantOK {
-			t.Errorf("ageFromYandexBirthday(%q) = (%d, %t), want (%d, %t)", test.birthday, gotAge, gotOK, test.wantAge, test.wantOK)
+		gotBirthday, gotOK := birthDateFromYandexBirthday(test.birthday, today)
+		gotAge := 0
+		if gotOK {
+			gotAge, gotOK = ageFromBirthDate(&gotBirthday, today)
 		}
+		if gotAge != test.wantAge || gotOK != test.wantOK {
+			t.Errorf("birthDateFromYandexBirthday(%q) = (%s, age %d, valid %t), want age %d, valid %t", test.birthday, gotBirthday.Format("2006-01-02"), gotAge, gotOK, test.wantAge, test.wantOK)
+		}
+	}
+}
+
+func TestUserAgeIsComputedDynamicallyFromBirthDate(t *testing.T) {
+	birthday := time.Date(2008, time.November, 28, 0, 0, 0, 0, time.UTC)
+	user := User{BirthDate: &birthday}
+	beforeBirthday := time.Date(2026, time.November, 27, 12, 0, 0, 0, time.UTC)
+	age, ok := user.ageAt(beforeBirthday)
+	if !ok || age != 17 || user.isAdultAt(beforeBirthday) {
+		t.Fatalf("age before birthday = (%d, %t), adult=%t; want 17, valid, not adult", age, ok, user.isAdultAt(beforeBirthday))
+	}
+	onBirthday := time.Date(2026, time.November, 28, 0, 0, 0, 0, time.UTC)
+	age, ok = user.ageAt(onBirthday)
+	if !ok || age != 18 || !user.isAdultAt(onBirthday) {
+		t.Fatalf("age on birthday = (%d, %t), adult=%t; want 18, valid, adult", age, ok, user.isAdultAt(onBirthday))
 	}
 }
 
 func TestAdultJokesAreHiddenAcrossPublicListSearchAndDetails(t *testing.T) {
 	server := newAdultTestServer(t)
-	server.users[1] = User{ID: 1, Username: "Несовершеннолетний", Role: "user", Age: 17}
-	server.users[2] = User{ID: 2, Username: "Совершеннолетний", Role: "user", Age: 18}
+	server.users[1] = testUserAtAge(1, "Несовершеннолетний", "user", 17)
+	server.users[2] = testUserAtAge(2, "Совершеннолетний", "user", 18)
 	cluster := server.clusters["puns"]
 	server.cacheJoke(Joke{ID: "1", Text: "secret adult phrase", Triggers: []string{"secretadult"}, Cluster: cluster, Author: Author{ID: "9", Username: "Автор"}, UserID: 9, IsAdult: true, CreatedAt: time.Now()})
 	server.cacheJoke(Joke{ID: "2", Text: "safe public phrase", Triggers: []string{"safephrase"}, Cluster: cluster, Author: Author{ID: "9", Username: "Автор"}, UserID: 9, CreatedAt: time.Now()})
@@ -145,8 +178,8 @@ func TestAdultJokesAreHiddenAcrossPublicListSearchAndDetails(t *testing.T) {
 
 func TestAdultContentIsFilteredFromMapCollectionsAndSEO(t *testing.T) {
 	server := newAdultTestServer(t)
-	server.users[1] = User{ID: 1, Username: "Несовершеннолетний", Role: "user", Age: 17}
-	server.users[2] = User{ID: 2, Username: "Совершеннолетний", Role: "user", Age: 18}
+	server.users[1] = testUserAtAge(1, "Несовершеннолетний", "user", 17)
+	server.users[2] = testUserAtAge(2, "Совершеннолетний", "user", 18)
 	server.users[9] = User{ID: 9, Username: "Автор", Role: "user"}
 	cluster := server.clusters["puns"]
 	server.cacheJoke(Joke{ID: "1", Text: "private adult collection phrase", Triggers: []string{"adultonlytag"}, Cluster: cluster, Author: Author{ID: "9", Username: "Автор"}, UserID: 9, IsAdult: true, CreatedAt: time.Now()})
@@ -207,22 +240,27 @@ func TestAdultContentIsFilteredFromMapCollectionsAndSEO(t *testing.T) {
 	}
 }
 
-func TestYandexUserAgeIsStoredAndRetainedWhenBirthdayIsUnavailable(t *testing.T) {
+func TestYandexUserBirthdayIsStoredAndRetainedWhenUnavailable(t *testing.T) {
 	server := newAdultTestServer(t)
-	age := 17
-	user, err := server.upsertYandexUser(context.Background(), "yandex-1", "test@example.com", "Tester", "", &age)
+	birthday := testBirthdayForAge(17, time.Now().UTC())
+	user, err := server.upsertYandexUser(context.Background(), "yandex-1", "test@example.com", "Tester", "", &birthday)
 	if err != nil {
 		t.Fatalf("upsertYandexUser() error = %v", err)
 	}
-	if user.Age != age {
-		t.Fatalf("stored age = %d, want %d", user.Age, age)
+	if user.BirthDate == nil || !user.BirthDate.Equal(birthday) {
+		t.Fatalf("stored birth date = %v, want %s", user.BirthDate, birthday.Format("2006-01-02"))
 	}
+	wantAge, ok := ageFromBirthDate(&birthday, time.Now().UTC())
+	if !ok || user.Age != wantAge {
+		t.Fatalf("computed age = %d, valid=%t; want %d", user.Age, ok, wantAge)
+	}
+
 	updated, err := server.upsertYandexUser(context.Background(), "yandex-1", "test@example.com", "Tester", "", nil)
 	if err != nil {
 		t.Fatalf("upsertYandexUser() without birthday error = %v", err)
 	}
-	if updated.Age != age {
-		t.Fatalf("age after missing birthday = %d, want retained value %d", updated.Age, age)
+	if updated.BirthDate == nil || !updated.BirthDate.Equal(birthday) {
+		t.Fatalf("birth date after provider omitted it = %v, want retained date %s", updated.BirthDate, birthday.Format("2006-01-02"))
 	}
 	response := adultTestRequest(server, http.MethodGet, "/api/me", "", updated.ID)
 	var payload struct {
@@ -231,16 +269,28 @@ func TestYandexUserAgeIsStoredAndRetainedWhenBirthdayIsUnavailable(t *testing.T)
 	if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
 		t.Fatalf("decode current user: %v", err)
 	}
-	if payload.User.Age != age {
-		t.Fatalf("/api/me age = %d, want %d", payload.User.Age, age)
+	if payload.User.Age != wantAge {
+		t.Fatalf("/api/me computed age = %d, want %d", payload.User.Age, wantAge)
+	}
+
+	var envelope map[string]json.RawMessage
+	if err := json.Unmarshal(response.Body.Bytes(), &envelope); err != nil {
+		t.Fatalf("decode current user envelope: %v", err)
+	}
+	var userJSON map[string]json.RawMessage
+	if err := json.Unmarshal(envelope["user"], &userJSON); err != nil {
+		t.Fatalf("decode serialized user: %v", err)
+	}
+	if _, exposed := userJSON["birth_date"]; exposed {
+		t.Fatal("/api/me must not expose the private birth date")
 	}
 }
 
 func TestCreateAndEditJokesSupportAdultFlagWithOwnerAuthorization(t *testing.T) {
 	server := newAdultTestServer(t)
-	server.users[1] = User{ID: 1, Username: "Автор", Role: "user", Age: 18}
-	server.users[2] = User{ID: 2, Username: "Другой", Role: "user", Age: 18}
-	server.users[3] = User{ID: 3, Username: "Редактор", Role: "admin", Age: 18}
+	server.users[1] = testUserAtAge(1, "Автор", "user", 18)
+	server.users[2] = testUserAtAge(2, "Другой", "user", 18)
+	server.users[3] = testUserAtAge(3, "Редактор", "admin", 18)
 
 	created := adultTestRequest(server, http.MethodPost, "/api/jokes", `{"text":"An original joke here","cluster":"puns","triggers":["original"],"is_adult":true}`, 1)
 	if created.Code != http.StatusCreated {
