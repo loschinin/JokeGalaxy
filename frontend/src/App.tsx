@@ -646,12 +646,11 @@ function App() {
         </nav>
         <div className="sidebar-separator" />
         <div className="sidebar-label sidebar-label-row"><span>ВАШИ КЛАСТЕРЫ</span><button onClick={() => setShowClusterMenu((value) => !value)} aria-label="Настроить кластеры"><Tags size={14} /></button></div>
-        <div className="sidebar-clusters">
-          {clusters.slice(0, 5).map((cluster) => <button key={cluster.slug} className={`sidebar-cluster ${clusterFilters.includes(cluster.slug) ? 'sidebar-cluster-active' : ''}`} onClick={() => {
+        <div className="sidebar-clusters" role="group" aria-label="Кластеры">
+          {clusters.map((cluster) => <button key={cluster.slug} className={`sidebar-cluster ${clusterFilters.includes(cluster.slug) ? 'sidebar-cluster-active' : ''}`} onClick={() => {
             setClusterFilters((current) => current.includes(cluster.slug) ? current.filter((slug) => slug !== cluster.slug) : [...current, cluster.slug]);
             setPage('home');
           }}><span className="cluster-dot" style={{ background: cluster.color }} />{cluster.name}</button>)}
-          <button className="sidebar-more" onClick={() => setShowClusterMenu((value) => !value)}>Все кластеры <ChevronDown size={13} /></button>
         </div>
         <div className="sidebar-bottom">
           {currentUser && <div className="credit-mini"><span className="credit-icon"><Zap size={15} fill="currentColor" /></span><div><strong>{credits} генераций</strong><small>на вашем балансе</small></div><button onClick={() => setShowCreditsModal(true)} aria-label="Пополнить баланс"><Plus size={15} /></button></div>}
