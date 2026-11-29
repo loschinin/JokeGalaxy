@@ -100,8 +100,12 @@ jobs:
                   continue
               output = "".join(package_output[package]).strip()
               details.append((package, output or "Package tests failed without output."))
-          if unparsed_output:
-              details.append(("Go test runner", "\n".join(unparsed_output)))
+          relevant_unparsed_output = [
+              line for line in unparsed_output
+              if not line.startswith(("go: downloading ", "go: extracting ", "go: finding module for package "))
+          ]
+          if relevant_unparsed_output:
+              details.append(("Go test runner", "\n".join(relevant_unparsed_output)))
           if test_status and not details and event_file.stat().st_size:
               details.append(("Go test runner", "Go tests exited unsuccessfully; see the raw test output in the job log."))
 

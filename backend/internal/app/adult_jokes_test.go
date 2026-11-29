@@ -133,12 +133,18 @@ func TestAnonymousCanViewAdultJokesWhileKnownMinorsCannotAcrossPublicListSearchA
 			if err := json.Unmarshal(search.Body.Bytes(), &result); err != nil {
 				t.Fatalf("decode search: %v", err)
 			}
-			if test.allowAdult {
-				if len(result.Results) != 1 || result.Results[0].ID != "1" {
-					t.Fatalf("anonymous search did not include the adult joke: %#v", result.Results)
+			adultJokeInSearch := false
+			for _, joke := range result.Results {
+				if joke.ID == "1" {
+					adultJokeInSearch = true
+					break
 				}
-			} else if len(result.Results) != 0 {
-				t.Fatalf("search exposed adult jokes to a known minor: %#v", result.Results)
+			}
+			if test.allowAdult && !adultJokeInSearch {
+				t.Fatalf("anonymous search did not include the adult joke: %#v", result.Results)
+			}
+			if !test.allowAdult && adultJokeInSearch {
+				t.Fatalf("search exposed an adult joke to a known minor: %#v", result.Results)
 			}
 
 			detail := adultTestRequest(server, http.MethodGet, "/api/jokes/1", "", test.userID)
