@@ -143,6 +143,13 @@ cd ../backend && go test ./...
 
 `.github/workflows/deploy.yml` запускает build/test на PR в `main`; deploy job выполняется только при `push` в `main`. GitHub Actions на `ubuntu-24.04` собирает frontend и статический Go `linux/amd64` (`CGO_ENABLED=0`), отправляет bundle, устанавливает бинарник через `.new` + `mv`, переключает frontend symlink, передаёт миграцию и секретный `.env`, перезапускает только `jokegalaxy-backend.service` и проверяет `systemctl is-active`, `/healthz` с `database: true` и главную страницу на `127.0.0.1:8083`. Рутинный workflow Nginx не изменяет и не перезагружает.
 
+### SemVer-релизы
+
+- Корневой `VERSION` — каноническая версия; `frontend/package.json` и `frontend/package-lock.json` должны совпадать. Проверка выполняется командой `node scripts/version.mjs check` в CI.
+- Для повышения версии применяй `node scripts/version.mjs bump patch|minor|major` в PR: patch — совместимые исправления, minor — совместимые возможности, major — breaking changes. Скрипт синхронизирует три версии и не создаёт тег.
+- Создавай тег `vX.Y.Z` только на коммите, уже слитом в `main`. `.github/workflows/release.yml` сверяет тег с `VERSION`, проверяет достижимость коммита из `main`, тестирует и собирает GitHub Release с Linux `amd64` bundle и checksum.
+- Release workflow не развёртывает приложение на VPS; production deploy остаётся привязанным только к push в `main`. Не создавай release tag без отдельного запроса.
+
 **Снимок при создании этой памятки:** PR #22 уже слит в `main` (merge commit `261bdb3`); GitHub Actions run `46299948188` завершился успешно, включая SSH/upload/activation step. В предыдущей попытке `VPS_USER` был пуст, но повторный запуск deploy job прошёл. Перед любыми будущими выводами проверь последнюю попытку в GitHub Actions; не считай старую ошибку текущей и не заявляй о здоровье сервиса без свежей проверки.
 
 `deploy/README.md` описывает первичную установку PostgreSQL, каталогов и service unit. Он был написан до появления текущего production TLS-конфига: не выполняй из него копирование HTTP Nginx-шаблона поверх боевого vhost без отдельной проверки и разрешения.

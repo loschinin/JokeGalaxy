@@ -78,6 +78,27 @@ GitHub Actions собирает frontend и статический Go-бинар
 
 Задайте `APP_ENV=production`, HTTPS-адрес `SITE_URL`, PostgreSQL, OAuth/AI/платёжные ключи и случайный `JWT_SECRET` длиной не менее 32 байт через GitHub Secrets, а не в Git. Перечень Secrets, первичная настройка VPS и ограничения деплоя описаны в [инструкции по GitHub Actions и Ubuntu](deploy/README.md). Для публикации шуток, лайков, избранного, стендап-генерации и редакторских действий требуется сессия; права администратора проверяются на backend для каждого запроса.
 
+## Версии и релизы
+
+Текущая SemVer-версия проекта хранится в корневом файле `VERSION`; версия в `frontend/package.json` и `frontend/package-lock.json` должна совпадать. CI проверяет согласованность метаданных. Для повышения версии используй скрипт (он обновляет все три места, но не создаёт Git-тег):
+
+```bash
+node scripts/version.mjs bump patch  # исправления без нарушения совместимости
+node scripts/version.mjs bump minor  # совместимые новые возможности
+node scripts/version.mjs bump major  # несовместимые изменения
+node scripts/version.mjs check
+```
+
+Включи изменение версии в обычный PR. После его слияния в `main` создай и отправь тег вида `vX.Y.Z`:
+
+```bash
+version="$(cat VERSION)"
+git tag "v$version"
+git push origin "v$version"
+```
+
+GitHub Actions проверит совпадение тега и `VERSION`, убедится, что тег указывает на коммит из `main`, запустит тесты и сборки и опубликует GitHub Release с Linux `amd64` bundle и `SHA256SUMS`. Тег не запускает VPS-деплой: production обновляется только push в `main`. Release workflow пока не запускался, Git-теги не создаются автоматически.
+
 ## CSV-импорт и полный экспорт
 
 Загрузка доступна только администратору. Файл должен быть в UTF-8, разделитель — `;`, размер — до 10 МБ, максимум — 50 000 строк. Обязательные колонки — `id;text;triggers;cluster`, необязательная — `is_adult`; при наличии заголовка колонки сопоставляются независимо от порядка:
