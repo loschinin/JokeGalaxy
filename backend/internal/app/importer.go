@@ -16,7 +16,7 @@ import (
 const maxCSVBytes = 10 << 20
 const importRate = 15
 
-type csvJoke struct { sourceID, text string; triggers []string; cluster string }
+type csvJoke struct { sourceID, text string; triggers []string; cluster string; isAdult bool }
 
 func (s *Server) handleCSVImport(w http.ResponseWriter, r *http.Request) {
 	user, ok := s.requireUser(w, r)
@@ -64,13 +64,14 @@ type csvColumns struct {
 	text     int
 	triggers int
 	cluster  int
+	isAdult  int
 }
 
 func parseCSVJokes(rows [][]string) ([]csvJoke, error) {
 	if len(rows) == 0 {
 		return nil, nil
 	}
-	columns := csvColumns{sourceID: 0, text: 1, triggers: 2, cluster: 3}
+	columns := csvColumns{sourceID: 0, text: 1, triggers: 2, cluster: 3, isAdult: -1}
 	start := 0
 	if header, recognized, err := parseCSVHeader(rows[0]); recognized {
 		if err != nil {
@@ -81,7 +82,7 @@ func parseCSVJokes(rows [][]string) ([]csvJoke, error) {
 	}
 
 	items := make([]csvJoke, 0, len(rows)-start)
-	for _, fields := range rows[start:] {
+	for rowIndex, fields := range rows[start:] {
 		if columns.text >= len(fields) || columns.cluster >= len(fields) {
 			continue
 		}
@@ -89,18 +90,31 @@ func parseCSVJokes(rows [][]string) ([]csvJoke, error) {
 		if text == "" || len([]rune(text)) > 1400 {
 			continue
 		}
+		isAdult, err := parseCSVAdultFlag(csvField(fields, columns.isAdult))
+		if err != nil {
+			return nil, fmt.Errorf("Строка %d: колонка is_adult должна содержать true или false.", rowIndex+start+1)
+		}
 		items = append(items, csvJoke{
 			sourceID: strings.TrimSpace(csvField(fields, columns.sourceID)),
 			text:     text,
 			triggers: parseCSVTriggers(csvField(fields, columns.triggers)),
 			cluster:  strings.TrimSpace(csvField(fields, columns.cluster)),
+			isAdult:  isAdult,
 		})
 	}
 	return items, nil
 }
 
+func parseCSVAdultFlag(value string) (bool, error) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return false, nil
+	}
+	return strconv.ParseBool(value)
+}
+
 func parseCSVHeader(fields []string) (csvColumns, bool, error) {
-	columns := csvColumns{sourceID: -1, text: -1, triggers: -1, cluster: -1}
+	columns := csvColumns{sourceID: -1, text: -1, triggers: -1, cluster: -1, isAdult: -1}
 	recognized := false
 	for index, field := range fields {
 		header := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(field), "\ufeff")))
@@ -116,6 +130,9 @@ func parseCSVHeader(fields []string) (csvColumns, bool, error) {
 			recognized = true
 		case "cluster":
 			columns.cluster = index
+			recognized = true
+		case "is_adult":
+			columns.isAdult = index
 			recognized = true
 		}
 	}
@@ -201,7 +218,7 @@ func (s *Server) processCSVImport(ctx context.Context, jobID string, user User, 
 		}
 		position := [3]float64{}
 		if embedding != nil { position = s.placeCoordinates(vector) }
-		joke, saveErr := s.importJoke(ctx, user, item.text, triggers, cluster, embedding, position)
+		joke, saveErr := s.importJoke(ctx, user, item.text, triggers, cluster, embedding, position, item.isAdult)
 		if saveErr != nil {
 			failureCount++
 			if len(importErrors) < cap(importErrors) { importErrors = append(importErrors, fmt.Sprintf("Строка %d: %v", index+1, saveErr)) }
@@ -242,11 +259,11 @@ func resolveClusterSlug(raw string, clusters []Cluster) string {
 	return ""
 }
 
-func (s *Server) importJoke(ctx context.Context, user User, text string, triggers []string, cluster Cluster, embedding []byte, position [3]float64) (Joke, error) {
-	joke := Joke{Text: text, Triggers: triggers, Cluster: cluster, Author: Author{ID: strconv.FormatInt(user.ID, 10), Username: user.Username, AvatarURL: user.AvatarURL}, UserID: user.ID, CreatedAt: time.Now(), PosX: position[0], PosY: position[1], PosZ: position[2], Embedding: embedding, EmbeddingVersion: embeddingTextVersion}
+func (s *Server) importJoke(ctx context.Context, user User, text string, triggers []string, cluster Cluster, embedding []byte, position [3]float64, isAdult bool) (Joke, error) {
+	joke := Joke{Text: text, Triggers: triggers, Cluster: cluster, Author: Author{ID: strconv.FormatInt(user.ID, 10), Username: user.Username, AvatarURL: user.AvatarURL}, UserID: user.ID, CreatedAt: time.Now(), PosX: position[0], PosY: position[1], PosZ: position[2], Embedding: embedding, EmbeddingVersion: embeddingTextVersion, IsAdult: isAdult}
 	if s.db != nil {
 		var id int64
-		if err := s.db.QueryRowContext(ctx, `INSERT INTO jokes (user_id,text,triggers,cluster,pos_x,pos_y,pos_z,embedding,embedding_version,is_adult) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,FALSE) RETURNING id,created_at`, user.ID, text, triggers, cluster.Slug, position[0], position[1], position[2], joke.Embedding, joke.EmbeddingVersion).Scan(&id, &joke.CreatedAt); err != nil { return Joke{}, err }
+		if err := s.db.QueryRowContext(ctx, `INSERT INTO jokes (user_id,text,triggers,cluster,pos_x,pos_y,pos_z,embedding,embedding_version,is_adult) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id,created_at`, user.ID, text, triggers, cluster.Slug, position[0], position[1], position[2], joke.Embedding, joke.EmbeddingVersion, joke.IsAdult).Scan(&id, &joke.CreatedAt); err != nil { return Joke{}, err }
 		joke.ID = strconv.FormatInt(id, 10)
 	} else { joke.ID = strconv.FormatInt(s.newJokeID(), 10) }
 	return joke, nil
