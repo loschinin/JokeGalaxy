@@ -26,6 +26,54 @@ func TestParseCSVJokesMapsNamedClusterColumn(t *testing.T) {
 	if len(item.triggers) != 2 || item.triggers[0] != "код" || item.triggers[1] != "собеседование" {
 		t.Fatalf("parsed triggers = %#v, want both CSV triggers", item.triggers)
 	}
+	if item.isAdult {
+		t.Fatal("isAdult = true, want false when the optional column is absent")
+	}
+}
+
+func TestParseCSVJokesReadsOptionalAdultColumnInAnyOrder(t *testing.T) {
+	rows := [][]string{
+		{"is_adult", "cluster", "text", "id", "triggers"},
+		{"true", "puns", "Шутка 18+", "source-1", "тема|панчлайн"},
+		{"false", "it", "Обычная шутка", "source-2", "код|тест"},
+		{"", "puns", "Шутка с пустой меткой", "source-3", "тема|слово"},
+	}
+
+	items, err := parseCSVJokes(rows)
+	if err != nil {
+		t.Fatalf("parseCSVJokes() error = %v", err)
+	}
+	if len(items) != 3 {
+		t.Fatalf("parsed item count = %d, want 3", len(items))
+	}
+	if !items[0].isAdult || items[1].isAdult || items[2].isAdult {
+		t.Fatalf("adult flags = [%t %t %t], want [true false false]", items[0].isAdult, items[1].isAdult, items[2].isAdult)
+	}
+}
+
+func TestParseCSVJokesDefaultsAdultFlagWhenColumnIsAbsent(t *testing.T) {
+	for _, rows := range [][][]string{
+		{{"id", "text", "triggers", "cluster"}, {"1", "Обычная шутка", "тема|панчлайн", "puns"}},
+		{{"1", "Шутка без заголовка", "тема|панчлайн", "puns"}},
+	} {
+		items, err := parseCSVJokes(rows)
+		if err != nil {
+			t.Fatalf("parseCSVJokes() error = %v", err)
+		}
+		if len(items) != 1 || items[0].isAdult {
+			t.Fatalf("parsed items = %#v, want one non-adult joke when the column is absent", items)
+		}
+	}
+}
+
+func TestParseCSVJokesRejectsInvalidAdultFlag(t *testing.T) {
+	_, err := parseCSVJokes([][]string{
+		{"id", "text", "triggers", "cluster", "is_adult"},
+		{"1", "Шутка", "тема|панчлайн", "puns", "maybe"},
+	})
+	if err == nil || !strings.Contains(err.Error(), "Строка 2") {
+		t.Fatalf("parseCSVJokes() error = %v, want an invalid is_adult value at row 2", err)
+	}
 }
 
 func TestParseCSVJokesSupportsDocumentedColumnOrderWithoutHeader(t *testing.T) {
@@ -52,19 +100,23 @@ func TestCSVImportSkipsOnlyExactTextAndKeepsSimilarJokesVisible(t *testing.T) {
 	server.imports["csv-test"] = &ImportStatus{ID: "csv-test", Status: "queued", TotalRows: 2}
 	server.mu.Unlock()
 
-	triggers := []string{"дождь", "зонтик", "шутка"}
-	server.processCSVImport(context.Background(), "csv-test", User{ID: 7, Username: "Администратор"}, []csvJoke{
-		{text: "Шутка про дождь и зонтик.", triggers: triggers, cluster: "puns"},
-		{text: "Шутка про дождь и зонтик!", triggers: triggers, cluster: "puns"},
+	items, err := parseCSVJokes([][]string{
+		{"id", "text", "triggers", "cluster", "is_adult"},
+		{"source-1", "Шутка про дождь и зонтик.", "дождь|зонтик|шутка", "puns", "false"},
+		{"source-2", "Шутка про дождь и зонтик!", "дождь|зонтик|шутка", "puns", "true"},
 	})
+	if err != nil {
+		t.Fatalf("parseCSVJokes() error = %v", err)
+	}
+	server.processCSVImport(context.Background(), "csv-test", User{ID: 7, Username: "Администратор"}, items)
 
 	server.mu.RLock()
 	jokes := len(server.jokes)
 	imported, importedOK := server.jokes[2]
 	status := server.imports["csv-test"]
 	server.mu.RUnlock()
-	if jokes != 2 || !importedOK || imported.Text != "Шутка про дождь и зонтик!" {
-		t.Fatalf("imported joke state = count %d, joke %#v; want similar text saved", jokes, imported)
+	if jokes != 2 || !importedOK || imported.Text != "Шутка про дождь и зонтик!" || !imported.IsAdult {
+		t.Fatalf("imported joke state = count %d, joke %#v; want similar adult joke saved with its 18+ flag", jokes, imported)
 	}
 	if status == nil || status.Processed != 2 || !strings.Contains(status.Error, "Пропущено строк с полностью совпадающим текстом: 1") {
 		t.Fatalf("CSV import status = %#v, want one exact duplicate skipped and both rows processed", status)

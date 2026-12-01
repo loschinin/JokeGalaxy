@@ -120,6 +120,16 @@ func TestAdminCSVExportIncludesFullCurrentCollectionAndCanBeImported(t *testing.
 	if len(imported) != 35 {
 		t.Errorf("importer parsed %d exported jokes, want 35", len(imported))
 	}
+	adultFlagPreserved := false
+	for _, item := range imported {
+		if item.sourceID == "12" {
+			adultFlagPreserved = item.isAdult
+			break
+		}
+	}
+	if !adultFlagPreserved {
+		t.Error("reimporting the export did not preserve joke 12's is_adult flag")
+	}
 
 	// Each download reads the current store, so newly saved jokes are included
 	// without relying on the admin browser's paginated list.
