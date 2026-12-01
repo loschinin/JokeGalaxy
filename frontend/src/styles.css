@@ -838,6 +838,31 @@ a { color: inherit; text-decoration: none; }
   .galaxy-fullscreen-cluster-list { width: 100%; flex: 1 1 auto; }
   .galaxy-viewport:fullscreen .galaxy-selected-info, .galaxy-viewport:-webkit-full-screen .galaxy-selected-info { max-height: min(45vh, 360px, calc(100% - 238px)); }
 }
+@media (display-mode: standalone), (display-mode: fullscreen) {
+  .app-root {
+    --pwa-safe-area-top: env(safe-area-inset-top, 0px);
+    --pwa-safe-area-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .topbar {
+    height: calc(65px + var(--pwa-safe-area-top));
+    flex-basis: calc(65px + var(--pwa-safe-area-top));
+    padding-top: var(--pwa-safe-area-top);
+  }
+  .sidebar {
+    padding-top: calc(27px + var(--pwa-safe-area-top));
+    padding-bottom: calc(15px + var(--pwa-safe-area-bottom));
+  }
+  .app-footer {
+    padding-bottom: calc(20px + var(--pwa-safe-area-bottom));
+  }
+}
+@media (max-width: 760px) and (display-mode: standalone),
+       (max-width: 760px) and (display-mode: fullscreen) {
+  .topbar {
+    height: calc(58px + var(--pwa-safe-area-top));
+    flex-basis: calc(58px + var(--pwa-safe-area-top));
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
