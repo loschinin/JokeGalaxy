@@ -115,7 +115,7 @@ func writeJokeCSVRecord(writer *csv.Writer, joke Joke) error {
 		joke.ID,
 		spreadsheetSafeCSVCell(joke.Text),
 		spreadsheetSafeCSVCell(triggers),
-		spreadsheetSafeCSVCell(joke.Cluster.Slug),
+		spreadsheetSafeCSVCell(joke.Cluster.Name),
 		strconv.FormatBool(joke.IsAdult),
 	})
 }
