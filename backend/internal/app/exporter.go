@@ -14,7 +14,7 @@ import (
 	"unicode/utf8"
 )
 
-var jokeCSVExportColumns = []string{"id", "text", "triggers", "cluster", "is_adult", "created_at"}
+var jokeCSVExportColumns = []string{"id", "text", "triggers", "cluster", "is_adult"}
 
 func (s *Server) handleAdminExportCSV(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
@@ -117,7 +117,6 @@ func writeJokeCSVRecord(writer *csv.Writer, joke Joke) error {
 		spreadsheetSafeCSVCell(triggers),
 		spreadsheetSafeCSVCell(joke.Cluster.Slug),
 		strconv.FormatBool(joke.IsAdult),
-		joke.CreatedAt.UTC().Format(time.RFC3339Nano),
 	})
 }
 
