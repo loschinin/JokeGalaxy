@@ -4,6 +4,8 @@ GitHub Actions собирает React/Vite и статический Go-бина
 
 Workflow также отправляет `backend/migrations/001_init.sql`: backend читает этот файл при старте с PostgreSQL. Файл `.env` собирается в GitHub Actions из Secrets, передаётся на VPS с правами `0600` и не попадает ни в репозиторий, ни в артефакт сборки.
 
+> **Важно для уже работающего production.** На текущем VPS настроен отдельный HTTPS-vhost с TLS 1.2 only и HTTP/2. Не выполняйте для него `scp` из этого README и не перезаписывайте `/etc/nginx/conf.d/jokegalaxy.ru.conf` шаблоном `deploy/jokegalaxy.ru.conf`: это HTTP-only шаблон первичной настройки, он не содержит действующие production TLS-настройки. Полный боевой vhost не хранится в репозитории. Рабочий GitHub Actions workflow Nginx не меняет. Инструкция ниже описывает первичную установку на чистом хосте; Nginx-шаг применим только если у домена ещё нет существующей конфигурации.
+
 ## GitHub Secrets
 
 Добавить в **Settings → Secrets and variables → Actions → New repository secret**.
@@ -64,25 +66,35 @@ Systemd-юнит задаёт несекретные параметры: `APP_EN
 
    Содержимое приватного файла сохранить в `VPS_SSH_KEY`. Для `VPS_SSH_KNOWN_HOSTS` получить ключ, например `ssh-keyscan -H <VPS_HOST>`, сверить его fingerprint с доверенным источником и сохранить проверенную строку. Ни один ключ не помещать в репозиторий.
 
-5. Из checkout репозитория скопировать **только** два шаблона в выделенные файлы:
+5. Из checkout репозитория скопировать systemd unit:
 
    ```bash
    scp deploy/jokegalaxy-backend.service root@<VPS_HOST>:/etc/systemd/system/jokegalaxy-backend.service
-   scp deploy/jokegalaxy.ru.conf root@<VPS_HOST>:/etc/nginx/conf.d/jokegalaxy.ru.conf
    ```
 
-   Затем на VPS выполнить:
+   Подключившись к VPS, выполнить:
 
    ```bash
    sudo chmod 0644 /etc/systemd/system/jokegalaxy-backend.service
-   sudo chmod 0644 /etc/nginx/conf.d/jokegalaxy.ru.conf
    sudo systemctl daemon-reload
    sudo systemctl enable jokegalaxy-backend.service
+   ```
+
+   Только на **чистом новом хосте**, где для этих доменов ещё нет Nginx-vhost, с рабочей машины можно отдельно скопировать HTTP-only bootstrap-шаблон:
+
+   ```bash
+   scp deploy/jokegalaxy.ru.conf root@<VPS_HOST>:/etc/nginx/conf.d/jokegalaxy.ru.conf
+   ```
+
+   Затем подключиться к этому новому VPS и выполнить:
+
+   ```bash
+   sudo chmod 0644 /etc/nginx/conf.d/jokegalaxy.ru.conf
    sudo nginx -t && sudo systemctl reload nginx
    ```
 
-   Nginx-шаблон содержит только HTTP-vhost для `jokegalaxy.ru` и `www.jokegalaxy.ru`, проксирует на `127.0.0.1:8083` и отключает buffering для SSE (`proxy_buffering off`, `proxy_read_timeout 300s`). До публичного запуска настроить TLS для этих доменов; изменения TLS держать только в `/etc/nginx/conf.d/jokegalaxy.ru.conf`. Перед **каждой** перезагрузкой Nginx сначала выполнить `nginx -t && systemctl reload nginx`. Не редактировать `nginx.conf` и `roomdeclutter.ru.conf`.
+   **Не выполнять Nginx-команды выше на текущем production VPS:** шаблон содержит только HTTP-vhost для `jokegalaxy.ru` и `www.jokegalaxy.ru`, а боевой сайт уже использует custom HTTPS-конфигурацию. В любом live-vhost сохранять proxy на `127.0.0.1:8083`, `proxy_buffering off` и `proxy_read_timeout 300s` для SSE. Боевой TLS должен оставаться только `TLSv1.2` с `ssl_prefer_server_ciphers on` и `listen 443 ssl http2`; не включать TLS 1.3 и не добавлять `include /etc/letsencrypt/options-ssl-nginx.conf`. Сертификаты находятся в `/etc/letsencrypt/live/jokegalaxy.ru/`. Изменять только `/etc/nginx/conf.d/jokegalaxy.ru.conf`; перед **каждой** перезагрузкой Nginx сначала выполнять `nginx -t && systemctl reload nginx`. Не редактировать `nginx.conf` и `roomdeclutter.ru.conf`.
 
 6. Добавить обязательные Secrets и затем push/merge в `main`. Workflow атомарно заменит `backend/jokegalaxy.new` на бинарник `backend/jokegalaxy`, установит миграцию и `.env`, подготовит frontend-релиз и переключит symlink. После этого перезапустит только `jokegalaxy-backend.service` и проверит `systemctl is-active`, HTTP `/healthz` с `database: true` и главную страницу на `http://127.0.0.1:8083`.
 
-Миграция удаляет только устаревшую колонку `jokes.is_duplicate`, если она существует; строки шуток она не удаляет. Запланированную очистку содержимого БД выполнять отдельно до деплоя.
+Миграция удаляет устаревшую колонку `jokes.is_duplicate`, если она существует, и содержит узко ограниченную очистку legacy-синтетического аккаунта редакции по точным признакам; из-за внешнего ключа удаляются только связанные с этим фиктивным аккаунтом seed-шутки. Реальные аккаунты и пользовательские публикации эта очистка не затрагивает. Не расширять её и не запускать очистку пользовательского контента: если требуется удалить или перезагрузить шутки, это отдельно выполняет владелец.
