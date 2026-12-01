@@ -35,6 +35,7 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("POST /api/payments/webhook", s.handlePaymentWebhook)
 	mux.HandleFunc("GET /api/payments/history", s.handlePaymentHistory)
 	mux.HandleFunc("POST /api/admin/import-csv", s.handleCSVImport)
+	mux.HandleFunc("GET /api/admin/export-csv", s.handleAdminExportCSV)
 	mux.HandleFunc("GET /api/admin/imports/{id}", s.handleImportStatus)
 	mux.HandleFunc("GET /api/admin/jokes", s.handleAdminJokes)
 	mux.HandleFunc("POST /api/admin/recompute-3d", s.handleAdminRecompute3D)

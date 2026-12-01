@@ -66,6 +66,33 @@ export async function updateAdminJoke(id: string, input: { text: string; cluster
   });
 }
 
+export async function downloadAdminJokesCSV(): Promise<void> {
+  const response = await fetch('/api/admin/export-csv', {
+    method: 'GET',
+    credentials: 'same-origin',
+    cache: 'no-store',
+    headers: { Accept: 'text/csv' },
+  });
+  if (!response.ok) {
+    let payload: any;
+    try { payload = await response.json(); } catch { payload = null; }
+    throw new ApiError(payload?.error ?? `Не удалось скачать CSV (${response.status}).`, response.status);
+  }
+
+  const blob = await response.blob();
+  const disposition = response.headers.get('Content-Disposition') ?? '';
+  const filename = disposition.match(/filename="([^"]+)"/i)?.[1] ?? 'jokegalaxy-jokes.csv';
+  const objectURL = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = objectURL;
+  link.download = filename;
+  link.style.display = 'none';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(objectURL), 1000);
+}
+
 export async function toggleJokeAction(id: string, action: 'like' | 'favorite'): Promise<void> {
   await getJSON(`/api/jokes/${encodeURIComponent(id)}/${action}`, { method: 'POST', body: '{}' });
 }
