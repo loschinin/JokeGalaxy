@@ -145,10 +145,11 @@ cd ../backend && go test ./...
 
 ### SemVer-релизы
 
-- Корневой `VERSION` — каноническая версия; `frontend/package.json` и `frontend/package-lock.json` должны совпадать. Проверка выполняется командой `node scripts/version.mjs check` в CI.
-- Для повышения версии применяй `node scripts/version.mjs bump patch|minor|major` в PR: patch — совместимые исправления, minor — совместимые возможности, major — breaking changes. Скрипт синхронизирует три версии и не создаёт тег.
-- Создавай тег `vX.Y.Z` только на коммите, уже слитом в `main`. `.github/workflows/release.yml` сверяет тег с `VERSION`, проверяет достижимость коммита из `main`, тестирует и собирает GitHub Release с Linux `amd64` bundle и checksum.
-- Release workflow не развёртывает приложение на VPS; production deploy остаётся привязанным только к push в `main`. Не создавай release tag без отдельного запроса.
+- Корневой `VERSION` — каноническая версия; `frontend/package.json` и `frontend/package-lock.json` должны совпадать. `node scripts/version.mjs check` проверяет все значения; deploy CI выполняет эту проверку.
+- `.github/workflows/version-bump.yml` повышает версию после каждого обычного push в `main`, кроме собственного version-only commit, и фиксирует синхронизированные метаданные отдельным commit от GitHub Actions bot. У связанного PR метка `semver:major` или `semver:minor` задаёт уровень; при отсутствии метки — `patch`. `semver:patch` допустима явно. На PR должна быть максимум одна метка `semver:*`; direct push без PR — `patch`. Workflow использует `contents: write`, поэтому защита `main` должна разрешать запись Actions bot.
+- Не повышай версию вручную в обычных PR: дождись автоматического commit после merge. CLI-команды `node scripts/version.mjs bump patch`, `bump minor` и `bump major` оставлены для редкой ручной корректировки и локальной диагностики.
+- Автоматический bump не создаёт тег и не публикует релиз. Создавай тег `vX.Y.Z` только по отдельному запросу и после того, как commit с новым `VERSION` уже появился в `main`. `.github/workflows/release.yml` сверяет тег с `VERSION`, проверяет достижимость коммита из `main`, тестирует и собирает GitHub Release с Linux `amd64` bundle и checksum.
+- Release workflow не развёртывает приложение на VPS; production deploy остаётся привязанным к push в `main`.
 
 **Снимок при создании этой памятки:** PR #22 уже слит в `main` (merge commit `261bdb3`); GitHub Actions run `46299948188` завершился успешно, включая SSH/upload/activation step. В предыдущей попытке `VPS_USER` был пуст, но повторный запуск deploy job прошёл. Перед любыми будущими выводами проверь последнюю попытку в GitHub Actions; не считай старую ошибку текущей и не заявляй о здоровье сервиса без свежей проверки.
 

@@ -80,24 +80,23 @@ GitHub Actions собирает frontend и статический Go-бинар
 
 ## Версии и релизы
 
-Текущая SemVer-версия проекта хранится в корневом файле `VERSION`; версия в `frontend/package.json` и `frontend/package-lock.json` должна совпадать. CI проверяет согласованность метаданных. Для повышения версии используй скрипт (он обновляет все три места, но не создаёт Git-тег):
+Текущая SemVer-версия хранится в корневом `VERSION`; `frontend/package.json` и `frontend/package-lock.json` должны ей соответствовать. CI проверяет все три значения.
+
+Workflow `.github/workflows/version-bump.yml` автоматически повышает версию при каждом обычном push в `main` (кроме собственного version-only commit, чтобы не было повторного bump) и отправляет отдельный commit с синхронизированными метаданными. Для push, связанного с PR, уровень задаётся меткой: без SemVer-метки — `patch`, `semver:minor` — `minor`, `semver:major` — `major`; `semver:patch` можно указать явно. На одном PR должна быть не более чем одна метка `semver:*`. Прямой push без связанного PR получает `patch`. Не повышай версию вручную в обычном PR — после его слияния workflow сделает это автоматически. Для редкой ручной корректировки скрипт принимает `node scripts/version.mjs bump patch`, `node scripts/version.mjs bump minor`, `node scripts/version.mjs bump major` и `node scripts/version.mjs check`.
+
+Workflow обновляет `main` с правами `contents: write`; правила защиты ветки должны разрешать запись GitHub Actions bot. Автоматическое повышение не создаёт тег и не публикует релиз.
+
+Чтобы выпустить релиз, дождись завершения `Automatic SemVer bump` и появления version-only commit в `main`, затем создай и отправь соответствующий тег `vX.Y.Z`:
 
 ```bash
-node scripts/version.mjs bump patch  # исправления без нарушения совместимости
-node scripts/version.mjs bump minor  # совместимые новые возможности
-node scripts/version.mjs bump major  # несовместимые изменения
-node scripts/version.mjs check
-```
-
-Включи изменение версии в обычный PR. После его слияния в `main` создай и отправь тег вида `vX.Y.Z`:
-
-```bash
+git switch main
+git pull --ff-only origin main
 version="$(cat VERSION)"
 git tag "v$version"
 git push origin "v$version"
 ```
 
-GitHub Actions проверит совпадение тега и `VERSION`, убедится, что тег указывает на коммит из `main`, запустит тесты и сборки и опубликует GitHub Release с Linux `amd64` bundle и `SHA256SUMS`. Тег не запускает VPS-деплой: production обновляется только push в `main`. Release workflow пока не запускался, Git-теги не создаются автоматически.
+GitHub Actions проверит совпадение тега и `VERSION`, убедится, что тег указывает на коммит из `main`, запустит тесты и сборки и опубликует GitHub Release с Linux `amd64` bundle и `SHA256SUMS`. Тег не запускает VPS-деплой: production обновляется только push в `main`. Release workflow пока не запускался.
 
 ## CSV-импорт и полный экспорт
 

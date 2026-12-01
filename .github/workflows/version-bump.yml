@@ -1,0 +1,128 @@
+name: Automatic SemVer bump
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pull-requests: read
+
+jobs:
+  bump:
+    name: Bump version for main update
+    if: ${{ github.event.deleted != true && !contains(github.event.head_commit.message, '[skip version-bump]') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Select SemVer increment from associated PR label
+        id: semver
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/${GITHUB_REPOSITORY}/commits/${SOURCE_SHA}/pulls?per_page=100" \
+            > "$RUNNER_TEMP/associated-pulls.json"
+          node --input-type=module <<'NODE' >> "$GITHUB_OUTPUT"
+          import { readFileSync } from 'node:fs';
+
+          const pulls = JSON.parse(readFileSync(`${process.env.RUNNER_TEMP}/associated-pulls.json`, 'utf8'));
+          const linkedMainPulls = pulls.filter((pull) => pull.base?.ref === 'main' && pull.merged_at);
+          const exactMatches = linkedMainPulls.filter(
+            (pull) => pull.merge_commit_sha?.toLowerCase() === process.env.SOURCE_SHA.toLowerCase(),
+          );
+
+          let pull = null;
+          if (exactMatches.length === 1) {
+            pull = exactMatches[0];
+          } else if (exactMatches.length > 1 || linkedMainPulls.length > 1) {
+            throw new Error(`Could not uniquely determine the merged PR for ${process.env.SOURCE_SHA}.`);
+          } else if (linkedMainPulls.length === 1) {
+            pull = linkedMainPulls[0];
+          }
+
+          const semverLabels = (pull?.labels ?? [])
+            .map(({ name }) => name)
+            .filter((name) => name.startsWith('semver:'));
+          const supported = new Set(['semver:patch', 'semver:minor', 'semver:major']);
+          const unsupported = semverLabels.filter((label) => !supported.has(label));
+          if (unsupported.length > 0) {
+            throw new Error(`Unsupported SemVer label(s): ${unsupported.join(', ')}.`);
+          }
+          if (semverLabels.length > 1) {
+            throw new Error(`Use at most one SemVer label; found ${semverLabels.join(', ')}.`);
+          }
+
+          const bumpType = semverLabels[0]?.slice('semver:'.length) ?? 'patch';
+          console.log(`bump_type=${bumpType}`);
+          console.log(`source_pr=${pull?.number ?? ''}`);
+          console.error(`Selected ${bumpType} bump${pull ? ` for PR #${pull.number}` : ' for a direct push'}.`);
+          NODE
+
+      - name: Bump version and push to main
+        env:
+          BUMP_TYPE: ${{ steps.semver.outputs.bump_type }}
+          SOURCE_SHA: ${{ github.sha }}
+          SOURCE_PR: ${{ steps.semver.outputs.source_pr }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          marker="Auto-version source: ${SOURCE_SHA}"
+          for attempt in 1 2 3 4 5; do
+            git fetch origin +refs/heads/main:refs/remotes/origin/main
+            git checkout -B main origin/main
+
+            if git log origin/main --format=%B | grep -Fqx "$marker"; then
+              echo "This main update already has an automatic version bump."
+              exit 0
+            fi
+
+            old_version="$(cat VERSION)"
+            node scripts/version.mjs bump "$BUMP_TYPE"
+            new_version="$(cat VERSION)"
+            git add VERSION frontend/package.json frontend/package-lock.json
+
+            commit_args=(
+              -m "chore(version): v${new_version} [skip ci] [skip version-bump]"
+              -m "$marker"
+              -m "SemVer increment: ${BUMP_TYPE}"
+            )
+            if [[ -n "$SOURCE_PR" ]]; then
+              commit_args+=(-m "Source PR: #${SOURCE_PR}")
+            fi
+            git commit "${commit_args[@]}"
+
+            if push_output="$(git push origin HEAD:refs/heads/main 2>&1)"; then
+              printf '%s\n' "$push_output"
+              echo "Bumped ${old_version} -> ${new_version} for ${SOURCE_SHA}."
+              exit 0
+            else
+              push_status=$?
+              printf '%s\n' "$push_output" >&2
+              if [[ "$push_output" =~ (non-fast-forward|fetch[[:space:]]first|stale[[:space:]]info) ]]; then
+                echo "main advanced concurrently; refreshing and retrying (attempt ${attempt}/5)." >&2
+                sleep "$attempt"
+                continue
+              fi
+              exit "$push_status"
+            fi
+          done
+
+          echo "Could not push the version bump after five concurrent-update retries." >&2
+          exit 1
