@@ -8,6 +8,7 @@ import {
 const Galaxy = lazy(() => import('./Galaxy').then((module) => ({ default: module.Galaxy })));
 import { analyzeJoke, downloadAdminJokesCSV, searchJokes, suggestJokes, submitJoke, toggleJokeAction, updateAdminJoke, updateJoke } from './api';
 import { clusters, rankLocally, shortClusterName } from './data';
+import LegalPages, { type LegalPageKind } from './LegalPages';
 import type { Author, Joke, JokeSearchResponse, SearchMode, SortMode } from './types';
 
 const MODE_LABELS: Record<SearchMode, string> = {
@@ -114,7 +115,8 @@ function EmptyState({ title, text, onClick, button }: { title: string; text: str
 }
 
 function App() {
-  const [page, setPage] = useState<'home' | 'standup' | 'favorites' | 'profile' | 'detail' | 'admin'>('home');
+  const [page, setPage] = useState<'home' | 'standup' | 'favorites' | 'profile' | 'detail' | 'admin' | 'legal'>('home');
+  const [legalPage, setLegalPage] = useState<LegalPageKind>('payments');
   const [profileId, setProfileId] = useState('me');
   const [detailId, setDetailId] = useState('');
   const [allJokes, setAllJokes] = useState<Joke[]>([]);
@@ -173,6 +175,7 @@ function App() {
     if (parts[0] === 'joke' && parts[1]) { setPage('detail'); setDetailId(parts[1]); return; }
     if (parts[0] === 'user' && parts[1]) { setPage('profile'); setProfileId(parts[1]); return; }
     if (parts[0] === 'admin') { setPage('admin'); return; }
+    if (parts[0] === 'payments' || parts[0] === 'offer' || parts[0] === 'requisites') { setLegalPage(parts[0]); setPage('legal'); return; }
     if (parts[0] === 'standup') { setPage('standup'); return; }
     if (parts[0] === 'favorites') { setPage('favorites'); return; }
     if (parts[0] === 'cluster' && parts[1]) { setPage('home'); setClusterFilters([parts[1]]); setActiveTriggers([]); return; }
@@ -201,12 +204,13 @@ function App() {
     window.addEventListener('popstate', handlePop);
     localStorage.removeItem('jg-credits');
     void refreshPopularTriggers();
+    const initialParts = window.location.pathname.split('/').filter(Boolean).map(decodeURIComponent);
+    const isLegalLandingPage = ['payments', 'offer', 'requisites'].includes(initialParts[0] ?? '');
     const seen = localStorage.getItem('jg-onboarding-complete');
-    if (!seen) setShowOnboarding(true);
+    if (!seen && !isLegalLandingPage) setShowOnboarding(true);
     const handleInstall = (event: Event) => { event.preventDefault(); setInstallPrompt(event); };
     window.addEventListener('beforeinstallprompt', handleInstall);
     const initialParams = new URLSearchParams({ page: '1', limit: '50' });
-    const initialParts = window.location.pathname.split('/').filter(Boolean).map(decodeURIComponent);
     if (initialParts[0] === 'cluster' && initialParts[1]) initialParams.set('cluster', initialParts[1]);
     if (initialParts[0] === 'tag' && initialParts[1]) initialParams.set('tag', initialParts[1]);
     if (initialParts[0] === 'user' && initialParts[1] && initialParts[1] !== 'me') initialParams.set('author', initialParts[1]);
@@ -249,7 +253,7 @@ function App() {
         } else {
           localStorage.removeItem('jg-onboarding-complete');
           setOnboardingStep(0);
-          setShowOnboarding(true);
+          setShowOnboarding(!isLegalLandingPage);
         }
       } else {
         setCurrentUser(null);
@@ -649,6 +653,13 @@ function App() {
     { id: 'favorites', label: 'Избранное', icon: Bookmark, path: '/favorites' },
     { id: 'profile', label: 'Мой профиль', icon: UserRound, path: '/user/me' },
   ];
+  const legalBreadcrumbs: Record<LegalPageKind, string> = { payments: 'Тарифы и оплата', offer: 'Публичная оферта', requisites: 'Реквизиты' };
+  const currentBreadcrumb = page === 'legal' ? legalBreadcrumbs[legalPage]
+    : page === 'home' ? 'Обзор'
+      : page === 'standup' ? 'Студия стендапа'
+        : page === 'favorites' ? 'Избранное'
+          : page === 'profile' ? 'Профиль автора'
+            : page === 'detail' ? 'Шутка' : 'Администрирование';
 
   return <div className="app-root">
     <div className="app-frame">
@@ -686,7 +697,7 @@ function App() {
       <main className="main-area">
         <header className="topbar">
           <button className="mobile-menu-button" onClick={() => setShowMobileMenu((value) => !value)} aria-label="Открыть меню">{showMobileMenu ? <X size={20} /> : <Menu size={20} />}</button>
-          <div className="topbar-breadcrumb"><span>ГАЛАКТИКА ЮМОРА</span><ChevronRight size={13} /><span className="breadcrumb-current">{page === 'home' ? 'Обзор' : page === 'standup' ? 'Студия стендапа' : page === 'favorites' ? 'Избранное' : page === 'profile' ? 'Профиль автора' : page === 'detail' ? 'Шутка' : 'Администрирование'}</span></div>
+          <div className="topbar-breadcrumb"><span>ГАЛАКТИКА ЮМОРА</span><ChevronRight size={13} /><span className="breadcrumb-current">{currentBreadcrumb}</span></div>
           <div className="topbar-actions">{currentUser && <button className="balance-pill" onClick={() => setShowCreditsModal(true)}><Zap size={14} fill="currentColor" />{credits}<span>генераций</span></button>}<button className="button button-primary button-top-add" onClick={() => setShowAddModal(true)}><Plus size={16} />Добавить шутку</button>{currentUser ? <button className="top-avatar" onClick={() => navigate('/user/me')} aria-label="Мой профиль"><Avatar user={currentUser} size="small" /></button> : <button className="button button-secondary button-login" disabled={!backendAvailable} onClick={() => window.location.assign('/auth/yandex/login')}>Войти</button>}</div>
         </header>
 
@@ -711,8 +722,18 @@ function App() {
           {page === 'profile' && (currentProfile ? <ProfilePage user={currentProfile} isOwner={profileId === 'me' || profileId === currentUser?.id} authenticated={Boolean(currentUser)} onLogout={signOut} jokes={filteredJokes} allJokes={visibleJokes} onLike={toggleLike} onFavorite={toggleFavorite} onTag={openTag} onProfile={openProfile} onOpen={openJoke} onShare={shareJoke} onAdd={() => setShowAddModal(true)} onEdit={startEditJoke} hasMore={serverHasMore} loadingMore={loadingMore} onLoadMore={loadMoreServer} /> : <ProfileUnavailable profileId={profileId} backendAvailable={backendAvailable} />)}
           {page === 'detail' && detailJoke ? <DetailPage joke={detailJoke} similar={similarJokes} onLike={toggleLike} onFavorite={toggleFavorite} onTag={openTag} onProfile={openProfile} onOpen={openJoke} onShare={shareJoke} onBack={() => navigate('/')} onEdit={currentUser?.id === detailJoke.author.id ? startEditJoke : undefined} /> : page === 'detail' ? <section className="detail-page"><EmptyState title="Шутка не найдена" text="В коллекции пока нет этой публикации." button="Вернуться в галактику" onClick={() => navigate('/')} /></section> : null}
           {page === 'admin' && <AdminConsole jokes={allJokes} setJokes={setAllJokes} onlineMode={backendAvailable} showToast={showToast} onRefreshTriggers={refreshPopularTriggers} />}
+          {page === 'legal' && <LegalPages kind={legalPage} />}
         </div>
-        <footer className="app-footer"><span>© 2026 Галактика юмора</span><span>Собрано с <span className="footer-heart">♥</span> и самоиронией</span><button onClick={() => { setOnboardingStep(0); setShowOnboarding(true); }}>Как это работает?</button></footer>
+        <footer className="app-footer">
+          <span>© 2026 Галактика юмора</span>
+          <nav className="app-footer-legal-links" aria-label="Тарифы и юридическая информация">
+            <a href="/payments">Тарифы и оплата</a>
+            <a href="/offer">Оферта</a>
+            <a href="/requisites">Реквизиты</a>
+          </nav>
+          <span className="app-footer-meta">Собрано с <span className="footer-heart">♥</span> и самоиронией</span>
+          <button onClick={() => { setOnboardingStep(0); setShowOnboarding(true); }}>Как это работает?</button>
+        </footer>
       </main>
       {showMobileMenu && <button className="mobile-scrim" onClick={() => setShowMobileMenu(false)} aria-label="Закрыть меню" />}
     </div>
@@ -1398,7 +1419,7 @@ function CreditsModal({ onClose, credits, backendAvailable, authenticated, email
       onToast(error instanceof Error ? error.message : 'Не удалось связаться с ЮKassa.');
     } finally { setPending(''); }
   };
-  return <ModalFrame onClose={onClose} className="credits-modal"><div className="modal-header"><span className="modal-orbit-icon credit-modal-icon"><Zap size={17} fill="currentColor" /></span><div><span className="section-kicker">ВАШ БАЛАНС · {credits} ГЕНЕРАЦИЙ</span><h2>Ещё немного сцены?</h2></div><button className="modal-close-inline" onClick={onClose} aria-label="Закрыть"><X size={17} /></button></div><p className="modal-intro">Одна генерация — один готовый вариант монолога. Выберите пакет, который подходит вашему темпу.</p>{!backendAvailable ? <p className="auth-required-note"><LockKeyhole size={13} />Оплата появится после подключения сервера.</p> : !authenticated ? <p className="auth-required-note"><LockKeyhole size={13} />Чтобы продолжить, <a href="/auth/yandex/login">войдите через Яндекс ID</a>.</p> : <><label className="field-label receipt-email-label" htmlFor="receipt-email">Email для электронного чека</label><input id="receipt-email" className="receipt-email-input" type="email" autoComplete="email" value={receiptEmail} onChange={(event) => setReceiptEmail(event.target.value)} placeholder="Введите email для чека" /><div className="package-list">{packages.map((item) => <button key={item.code} className={`package-option ${item.featured ? 'package-featured' : ''}`} onClick={() => void buy(item)} disabled={Boolean(pending)}><span className="package-radio"><i /></span><span className="package-copy"><b>{item.count} <small>генераций</small></b><span>{item.label}</span></span><span className="package-price">{pending === item.code ? <LoaderCircle size={17} className="spin" /> : <>{item.price}<small> ₽</small></>}</span>{item.featured && <span className="package-ribbon">ВЫГОДНЕЕ</span>}</button>)}</div><div className="payment-secure"><LockKeyhole size={13} /><span>Безопасная оплата через ЮKassa · электронный чек по 54-ФЗ</span><CreditCard size={16} /></div></>}{!authenticated && <div className="bonus-note"><Sparkles size={14} /><span>После входа новый аккаунт получит стартовые 50 генераций.</span></div>}</ModalFrame>;
+  return <ModalFrame onClose={onClose} className="credits-modal"><div className="modal-header"><span className="modal-orbit-icon credit-modal-icon"><Zap size={17} fill="currentColor" /></span><div><span className="section-kicker">ВАШ БАЛАНС · {credits} ГЕНЕРАЦИЙ</span><h2>Ещё немного сцены?</h2></div><button className="modal-close-inline" onClick={onClose} aria-label="Закрыть"><X size={17} /></button></div><p className="modal-intro">Одна генерация — один готовый вариант монолога. Выберите пакет, который подходит вашему темпу.</p>{!backendAvailable ? <p className="auth-required-note"><LockKeyhole size={13} />Оплата появится после подключения сервера.</p> : !authenticated ? <p className="auth-required-note"><LockKeyhole size={13} />Чтобы продолжить, <a href="/auth/yandex/login">войдите через Яндекс ID</a>.</p> : <><label className="field-label receipt-email-label" htmlFor="receipt-email">Email для электронного чека</label><input id="receipt-email" className="receipt-email-input" type="email" autoComplete="email" value={receiptEmail} onChange={(event) => setReceiptEmail(event.target.value)} placeholder="Введите email для чека" /><div className="package-list">{packages.map((item) => <button key={item.code} className={`package-option ${item.featured ? 'package-featured' : ''}`} onClick={() => void buy(item)} disabled={Boolean(pending)}><span className="package-radio"><i /></span><span className="package-copy"><b>{item.count} <small>генераций</small></b><span>{item.label}</span></span><span className="package-price">{pending === item.code ? <LoaderCircle size={17} className="spin" /> : <>{item.price}<small> ₽</small></>}</span>{item.featured && <span className="package-ribbon">ВЫГОДНЕЕ</span>}</button>)}</div><div className="payment-secure"><LockKeyhole size={13} /><span>Безопасная оплата через ЮKassa · электронный чек по 54-ФЗ</span><CreditCard size={16} /></div></>}{!authenticated && <div className="bonus-note"><Sparkles size={14} /><span>После входа новый аккаунт получит стартовые 50 генераций.</span></div>}<div className="purchase-legal-note">Нажимая на пакет, вы принимаете <a href="/offer">публичную оферту</a>. <a href="/requisites">Реквизиты исполнителя</a> · <a href="/payments">тарифы и условия</a>.</div></ModalFrame>;
 }
 
 export default App;
