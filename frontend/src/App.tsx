@@ -585,10 +585,15 @@ function App() {
   };
   const shareJoke = async (id: string) => {
     const url = `${window.location.origin}/joke/${encodeURIComponent(id)}`;
+    const joke = visibleJokes.find((item) => item.id === id) ?? allJokes.find((item) => item.id === id);
     try {
-      if (navigator.share) await navigator.share({ title: 'Шутка из Галактики юмора', url });
-      else { await navigator.clipboard.writeText(url); showToast('Ссылка скопирована.'); }
-    } catch { showToast('Не получилось поделиться ссылкой.'); }
+      if (navigator.share) {
+        await navigator.share({ title: 'Шутка из Галактики юмора', text: joke?.text, url });
+      } else {
+        await navigator.clipboard.writeText(joke ? `${joke.text}\n\n${url}` : url);
+        showToast(joke ? 'Шутка и ссылка скопированы.' : 'Ссылка скопирована.');
+      }
+    } catch { showToast('Не получилось поделиться шуткой.'); }
   };
 
   const closeAddModal = () => { setShowAddModal(false); setEditingJoke(null); };
