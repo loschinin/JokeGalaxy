@@ -586,11 +586,12 @@ function App() {
   const shareJoke = async (id: string) => {
     const url = `${window.location.origin}/joke/${encodeURIComponent(id)}`;
     const joke = visibleJokes.find((item) => item.id === id) ?? allJokes.find((item) => item.id === id);
+    const shareText = joke ? `${joke.text}\n\n${url}` : url;
     try {
       if (navigator.share) {
-        await navigator.share({ title: 'Шутка из Галактики юмора', text: joke?.text, url });
+        await navigator.share({ title: 'Шутка из Галактики юмора', text: shareText });
       } else {
-        await navigator.clipboard.writeText(joke ? `${joke.text}\n\n${url}` : url);
+        await navigator.clipboard.writeText(shareText);
         showToast(joke ? 'Шутка и ссылка скопированы.' : 'Ссылка скопирована.');
       }
     } catch { showToast('Не получилось поделиться шуткой.'); }
