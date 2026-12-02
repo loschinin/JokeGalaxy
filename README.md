@@ -78,25 +78,13 @@ GitHub Actions собирает frontend и статический Go-бинар
 
 Задайте `APP_ENV=production`, HTTPS-адрес `SITE_URL`, PostgreSQL, OAuth/AI/платёжные ключи и случайный `JWT_SECRET` длиной не менее 32 байт через GitHub Secrets, а не в Git. Перечень Secrets, первичная настройка VPS и ограничения деплоя описаны в [инструкции по GitHub Actions и Ubuntu](deploy/README.md). Для публикации шуток, лайков, избранного, стендап-генерации и редакторских действий требуется сессия; права администратора проверяются на backend для каждого запроса.
 
-## Версии и релизы
+## Версия проекта (SemVer)
 
-Текущая SemVer-версия хранится в корневом `VERSION`; `frontend/package.json` и `frontend/package-lock.json` должны ей соответствовать. CI проверяет все три значения.
+Текущая SemVer-версия хранится в корневом `VERSION`; `frontend/package.json` и `frontend/package-lock.json` должны ей соответствовать. CI проверяет согласованность всех трёх значений.
 
-Workflow `.github/workflows/version-bump.yml` автоматически повышает версию при каждом обычном push в `main` (кроме собственного version-only commit, чтобы не было повторного bump) и отправляет отдельный commit с синхронизированными метаданными. Для push, связанного с PR, уровень задаётся меткой: без SemVer-метки — `patch`, `semver:minor` — `minor`, `semver:major` — `major`; `semver:patch` можно указать явно. На одном PR должна быть не более чем одна метка `semver:*`. Прямой push без связанного PR получает `patch`. Не повышай версию вручную в обычном PR — после его слияния workflow сделает это автоматически. Для редкой ручной корректировки скрипт принимает `node scripts/version.mjs bump patch`, `node scripts/version.mjs bump minor`, `node scripts/version.mjs bump major` и `node scripts/version.mjs check`.
+Workflow `.github/workflows/version-bump.yml` автоматически повышает версию при каждом обычном push в `main` (кроме собственного version-only commit) и сохраняет её отдельным commit. Для push, связанного с PR, тип изменения задаётся меткой: без SemVer-метки — `patch`, `semver:minor` — `minor`, `semver:major` — `major`; `semver:patch` можно указать явно. На одном PR должна быть не более чем одна метка `semver:*`. Прямой push без связанного PR получает `patch`. Не меняй версию вручную в обычном PR — после его слияния это сделает workflow. Для редкой ручной корректировки доступны `node scripts/version.mjs bump patch`, `node scripts/version.mjs bump minor`, `node scripts/version.mjs bump major` и `node scripts/version.mjs check`.
 
-Workflow обновляет `main` с правами `contents: write`; правила защиты ветки должны разрешать запись GitHub Actions bot. Автоматическое повышение не создаёт тег и не публикует релиз.
-
-Чтобы выпустить релиз, дождись завершения `Automatic SemVer bump` и появления version-only commit в `main`, затем создай и отправь соответствующий тег `vX.Y.Z`:
-
-```bash
-git switch main
-git pull --ff-only origin main
-version="$(cat VERSION)"
-git tag "v$version"
-git push origin "v$version"
-```
-
-GitHub Actions проверит совпадение тега и `VERSION`, убедится, что тег указывает на коммит из `main`, запустит тесты и сборки и опубликует GitHub Release с Linux `amd64` bundle и `SHA256SUMS`. Тег не запускает VPS-деплой: production обновляется только push в `main`. Release workflow пока не запускался.
+Workflow использует `contents: write`, чтобы GitHub Actions мог сохранить автоматическое повышение версии в `main`; правила защиты ветки должны разрешать запись Actions bot. Автоматизация только обновляет номер версии — она не создаёт Git-теги и не публикует GitHub Releases. Для текущего процесса отдельная публикация релизов не нужна.
 
 ## CSV-импорт и полный экспорт
 
