@@ -43,8 +43,28 @@ jobs:
         working-directory: frontend
         run: npm ci
 
+      - name: Validate public seller variables before production deployment
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          VITE_SELLER_NAME: ${{ vars.VITE_SELLER_NAME }}
+          VITE_SELLER_INN: ${{ vars.VITE_SELLER_INN }}
+          VITE_SELLER_EMAIL: ${{ vars.VITE_SELLER_EMAIL }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for variable in VITE_SELLER_NAME VITE_SELLER_INN VITE_SELLER_EMAIL; do
+            if [[ -z "${!variable:-}" ]]; then
+              echo "::error::Set the GitHub Actions repository variable ${variable} before deploying." >&2
+              exit 1
+            fi
+          done
+
       - name: Build frontend
         working-directory: frontend
+        env:
+          VITE_SELLER_NAME: ${{ vars.VITE_SELLER_NAME }}
+          VITE_SELLER_INN: ${{ vars.VITE_SELLER_INN }}
+          VITE_SELLER_EMAIL: ${{ vars.VITE_SELLER_EMAIL }}
         run: npm run build
 
       - name: Run Go tests
