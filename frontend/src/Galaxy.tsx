@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, LoaderCircle, Maximize2, Minimize2, Search, X } from 'lucide-react';
 import * as THREE from 'three';
 import { shortClusterName } from './data';
+import { truncateJokePreview } from './text';
 import type { Cluster, Joke } from './types';
 
 interface GalaxyProps {
@@ -390,7 +391,7 @@ export function Galaxy({
         <span className="galaxy-selected-cluster-label">КЛАСТЕР</span>
         <span className="galaxy-selected-cluster-name">{selectedJoke.cluster.name}</span>
       </div>
-      <p className="galaxy-selected-text">{selectedJoke.isAdult && <span className="adult-badge" aria-label="Для взрослых, 18+">18+</span>} {selectedJoke.text}</p>
+      <p className="galaxy-selected-text">{selectedJoke.isAdult && <span className="adult-badge" aria-label="Для взрослых, 18+">18+</span>} {truncateJokePreview(selectedJoke.text)}</p>
     </div>}
     {fullscreenSupported && <button
       type="button"
