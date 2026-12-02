@@ -1,9 +1,9 @@
 export type LegalPageKind = 'payments' | 'offer' | 'requisites';
 
 const seller = {
-  name: 'Лощинин Дмитрий Сергеевич',
-  inn: '100116988343',
-  email: 'LoschininDS@yandex.ru',
+  name: import.meta.env.VITE_SELLER_NAME?.trim() || 'Данные исполнителя не настроены',
+  inn: import.meta.env.VITE_SELLER_INN?.trim() || 'Не указан',
+  email: import.meta.env.VITE_SELLER_EMAIL?.trim() || '',
 };
 
 const packages = [
@@ -13,7 +13,9 @@ const packages = [
 ];
 
 function SellerContact() {
-  return <a href={`mailto:${seller.email}`}>{seller.email}</a>;
+  return seller.email
+    ? <a href={`mailto:${seller.email}`}>{seller.email}</a>
+    : <span>Контактный email не настроен</span>;
 }
 
 function RelatedPages() {

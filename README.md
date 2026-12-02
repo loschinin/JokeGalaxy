@@ -68,6 +68,7 @@ UPDATE users SET role = 'admin' WHERE yandex_id = '<идентификатор �
 - `YOOKASSA_SHOP_ID` и `YOOKASSA_SECRET_KEY` включают реальные платежи. Укажите webhook ЮKassa `{SITE_URL}/api/payments/webhook`; уведомления дополнительно проверяются запросом статуса платежа в API ЮKassa. Email для электронного чека берётся из профиля Яндекса или запрашивается при оформлении; сервер передаёт его в чек ЮKassa по 54-ФЗ.
 - Пакеты: 50 генераций за 50 ₽, 100 за 80 ₽, 200 за 140 ₽. В рабочем окружении frontend не начисляет кредиты локально при ошибке оплаты.
 - Публичные страницы для покупателей: `/payments` с тарифами, порядком получения цифрового пакета и возвратами; `/offer` с условиями услуги; `/requisites` с реквизитами исполнителя и контактом поддержки. Они доступны без входа и связаны из футера.
+- Публичные реквизиты задаются Vite build-time переменными `VITE_SELLER_NAME`, `VITE_SELLER_INN`, `VITE_SELLER_EMAIL`. Для production задайте их в GitHub Settings → Secrets and variables → Actions → Variables (именно Variables, не Secrets); workflow проверяет их перед деплоем. Для локальной сборки их можно задать в `frontend/.env.local`. Vite встраивает эти значения в публичный JavaScript-bundle — это конфигурация, а не секреты.
 
 ### Production
 
