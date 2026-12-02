@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"sort"
 	"strconv"
@@ -342,32 +344,65 @@ func fallbackThemes(story string) []string {
 }
 
 func (s *Server) handleGenerateMonologue(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
 	user, ok := s.requireUser(w, r)
 	if !ok { return }
-	var input struct { Story string `json:"story"`; Style string `json:"style"`; JokeIDs []string `json:"joke_ids"` }
+	var input struct {
+		Story    string   `json:"story"`
+		Style    string   `json:"style"`
+		JokeIDs  []string `json:"joke_ids"`
+		ScriptID string   `json:"script_id"`
+	}
 	if !decodeJSON(w, r, &input) { return }
 	input.Story = strings.TrimSpace(input.Story)
 	if len([]rune(input.Story)) < 12 || len([]rune(input.Story)) > 3500 { writeJSON(w, http.StatusBadRequest, map[string]string{"error": "История должна содержать от 12 до 3500 символов."}); return }
-	if input.Style == "" { input.Style = "custom" }
-	if input.Style != "custom" && input.Style != "carlin" && input.Style != "zhvanetsky" && input.Style != "carter" { writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Неизвестный стиль подачи."}); return }
+	var validStyle bool
+	input.Style, validStyle = normalizeStandupStyle(input.Style)
+	if !validStyle { writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Неизвестный стиль подачи."}); return }
 	if strings.TrimSpace(s.cfg.DeepSeekAPIKey) == "" { writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Генерация монолога недоступна: настройте DeepSeek API."}); return }
-	if !s.deductCredit(r.Context(), user.ID) { writeJSON(w, http.StatusPaymentRequired, map[string]string{"error": "На балансе нет генераций."}); return }
 
+	scriptID := int64(0)
+	if input.ScriptID != "" {
+		scriptID = parseID(input.ScriptID)
+		if scriptID <= 0 {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Неверный идентификатор черновика."})
+			return
+		}
+	}
 	selected := make([]Joke, 0, len(input.JokeIDs))
+	seenIDs := make(map[int64]bool, len(input.JokeIDs))
 	for _, rawID := range input.JokeIDs {
 		id := parseID(rawID)
-		if id == 0 { continue }
-		if joke, ok := s.getJoke(r.Context(), id); ok && canViewJoke(joke, user.canViewAdultJokes()) { selected = append(selected, joke) }
+		if id == 0 || seenIDs[id] { continue }
+		if joke, ok := s.getJoke(r.Context(), id); ok && canViewJoke(joke, user.canViewAdultJokes()) {
+			selected = append(selected, joke)
+			seenIDs[id] = true
+		}
 	}
+	selectedIDs := make([]string, 0, len(selected))
 	texts := make([]string, 0, len(selected))
-	for _, joke := range selected { texts = append(texts, joke.Text) }
+	for _, joke := range selected {
+		selectedIDs = append(selectedIDs, joke.ID)
+		texts = append(texts, joke.Text)
+	}
+	draft, err := s.updateStandupDraftForGeneration(r.Context(), user.ID, scriptID, input.Story, input.Style, selectedIDs)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "Черновик стендапа не найден или уже сохранён."})
+		} else {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Не удалось сохранить историю перед генерацией."})
+		}
+		return
+	}
+	if !s.deductCredit(r.Context(), user.ID) { writeJSON(w, http.StatusPaymentRequired, map[string]string{"error": "На балансе нет генераций."}); return }
+
 	flusher, canFlush := w.(http.Flusher)
 	started := false
 	generated := strings.Builder{}
 	writeChunk := func(chunk string) error {
 		if !started {
 			w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
-			w.Header().Set("Cache-Control", "no-cache, no-transform")
+			w.Header().Set("Cache-Control", "private, no-store, no-transform")
 			w.Header().Set("Connection", "keep-alive")
 			w.Header().Set("X-Accel-Buffering", "no")
 			w.WriteHeader(http.StatusOK)
@@ -381,10 +416,21 @@ func (s *Server) handleGenerateMonologue(w http.ResponseWriter, r *http.Request)
 	}
 
 	generationErr := s.ai.StreamMonologue(r.Context(), input.Story, input.Style, texts, writeChunk)
+	if generated.Len() == 0 {
+		refundCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		s.refundCredit(refundCtx, user.ID)
+		cancel()
+	}
 	if !started {
-		s.refundCredit(r.Context(), user.ID)
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "Генерация не началась. Кредит возвращён на баланс."})
 		return
+	}
+	if generated.Len() > 0 {
+		persistCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		if err := s.completeStandupGeneration(persistCtx, user.ID, draft.ID, generated.String()); err != nil {
+			log.Printf("standup history save failed for user %d script %s: %v", user.ID, draft.ID, err)
+		}
+		cancel()
 	}
 	if generationErr != nil {
 		if canFlush { _, _ = fmt.Fprintf(w, "event: error\ndata: %s\n\n", `{"error":"Поток был прерван."}`); flusher.Flush() }
@@ -392,7 +438,6 @@ func (s *Server) handleGenerateMonologue(w http.ResponseWriter, r *http.Request)
 		_, _ = fmt.Fprint(w, "data: [DONE]\n\n")
 		if canFlush { flusher.Flush() }
 	}
-	s.saveStandupScript(r.Context(), user.ID, input.Story, input.Style, input.JokeIDs, generated.String())
 }
 
 func (s *Server) deductCredit(ctx context.Context, userID int64) bool {
@@ -413,13 +458,6 @@ func (s *Server) refundCredit(ctx context.Context, userID int64) {
 	if s.db != nil { _, _ = s.db.ExecContext(ctx, `UPDATE users SET standup_credits = standup_credits + 1 WHERE id = $1`, userID); return }
 	s.mu.Lock(); defer s.mu.Unlock()
 	if user, ok := s.users[userID]; ok { user.StandupCredits++; s.users[userID] = user }
-}
-
-func (s *Server) saveStandupScript(ctx context.Context, userID int64, story, style string, jokeIDs []string, generated string) {
-	if s.db == nil { return }
-	ids := make([]int64, 0, len(jokeIDs))
-	for _, value := range jokeIDs { if id := parseID(value); id > 0 { ids = append(ids, id) } }
-	_, _ = s.db.ExecContext(ctx, `INSERT INTO standup_scripts (user_id,original_story,style,used_joke_ids,generated_text) VALUES ($1,$2,$3,$4,$5)`, userID, story, style, ids, generated)
 }
 
 func maxInt(a, b int) int { if a > b { return a }; return b }

@@ -49,3 +49,14 @@ export interface JokeSearchResponse {
   mode: SearchMode;
   semantic_fallback?: boolean;
 }
+
+export interface StandupScript {
+  id: string;
+  story: string;
+  style: string;
+  joke_ids: string[];
+  generated_text: string;
+  is_draft: boolean;
+  created_at: string;
+  updated_at: string;
+}

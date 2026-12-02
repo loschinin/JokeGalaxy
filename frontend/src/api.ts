@@ -1,4 +1,4 @@
-import type { Joke, JokeSearchResponse, SearchMode } from './types';
+import type { Joke, JokeSearchResponse, SearchMode, StandupScript } from './types';
 import { rankLocally } from './data';
 
 export class ApiError extends Error {
@@ -99,4 +99,30 @@ export async function toggleJokeAction(id: string, action: 'like' | 'favorite'):
 
 export async function suggestJokes(story: string): Promise<{ themes: string[]; jokes: Joke[] }> {
   return getJSON('/api/standup/suggest-jokes', { method: 'POST', body: JSON.stringify({ story }) });
+}
+
+export async function loadStandupHistory(page = 1): Promise<{ scripts: StandupScript[]; hasMore: boolean }> {
+  const query = new URLSearchParams({ page: String(page), limit: '20' });
+  const result = await getJSON<{ scripts: StandupScript[]; has_more?: boolean }>(`/api/standup/history?${query}`, { cache: 'no-store' });
+  return { scripts: result.scripts ?? [], hasMore: Boolean(result.has_more) };
+}
+
+export async function loadStandupDraft(): Promise<StandupScript | null> {
+  const result = await getJSON<{ script: StandupScript | null }>('/api/standup/draft', { cache: 'no-store' });
+  return result.script ?? null;
+}
+
+export async function saveStandupDraft(input: { story: string; style: string; jokeIds: string[] }): Promise<StandupScript> {
+  const result = await getJSON<{ script: StandupScript }>('/api/standup/draft', {
+    method: 'PUT',
+    body: JSON.stringify({ story: input.story, style: input.style, joke_ids: input.jokeIds }),
+  });
+  return result.script;
+}
+
+export async function updateStandupScript(id: string, generatedText: string): Promise<void> {
+  await getJSON(`/api/standup/history/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ generated_text: generatedText }),
+  });
 }
