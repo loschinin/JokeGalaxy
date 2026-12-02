@@ -60,8 +60,10 @@ type Server struct {
 	likes map[Relation]bool
 	favorites map[Relation]bool
 	imports map[string]*ImportStatus
+	standupScripts map[int64]StandupScript
 	nextJokeID int64
 	nextUserID int64
+	nextStandupScriptID int64
 
 	reindexCtx context.Context
 	cancelReindex context.CancelFunc
@@ -107,7 +109,8 @@ func New(config Config) (*Server, error) {
 		jokes: make(map[int64]Joke), vectors: make(map[int64][]float32), coordinates: make(map[int64][3]float64),
 		clusters: make(map[string]Cluster), users: make(map[int64]User), yandexUsers: make(map[string]int64),
 		likes: make(map[Relation]bool), favorites: make(map[Relation]bool), imports: make(map[string]*ImportStatus),
-		nextJokeID: 1, nextUserID: 1,
+		standupScripts: make(map[int64]StandupScript),
+		nextJokeID: 1, nextUserID: 1, nextStandupScriptID: 1,
 	}
 	server.initializeClusters()
 

@@ -6,10 +6,10 @@ import {
   Wand2, X, Zap,
 } from 'lucide-react';
 const Galaxy = lazy(() => import('./Galaxy').then((module) => ({ default: module.Galaxy })));
-import { analyzeJoke, downloadAdminJokesCSV, searchJokes, suggestJokes, submitJoke, toggleJokeAction, updateAdminJoke, updateJoke } from './api';
+import { analyzeJoke, downloadAdminJokesCSV, loadStandupDraft, loadStandupHistory, saveStandupDraft, searchJokes, suggestJokes, submitJoke, toggleJokeAction, updateAdminJoke, updateJoke, updateStandupScript } from './api';
 import { clusters, rankLocally, shortClusterName } from './data';
 import LegalPages, { type LegalPageKind } from './LegalPages';
-import type { Author, Joke, JokeSearchResponse, SearchMode, SortMode } from './types';
+import type { Author, Joke, JokeSearchResponse, SearchMode, SortMode, StandupScript } from './types';
 
 const MODE_LABELS: Record<SearchMode, string> = {
   hybrid: 'Гибридный',
@@ -719,7 +719,7 @@ function App() {
           />}
           {page === 'standup' && <StandupPage credits={credits} setCredits={setCredits} jokes={visibleJokes} showToast={showToast} backendAvailable={backendAvailable} authenticated={Boolean(currentUser)} onTopUp={() => setShowCreditsModal(true)} onVoice={(setter, current) => startVoice(setter, current)} />}
           {page === 'favorites' && <FavoritesPage jokes={filteredJokes} onLike={toggleLike} onFavorite={toggleFavorite} onTag={openTag} onProfile={openProfile} onOpen={openJoke} onShare={shareJoke} onExplore={() => navigate('/')} authRequired={backendAvailable && !currentUser} hasMore={serverHasMore} loadingMore={loadingMore} onLoadMore={loadMoreServer} />}
-          {page === 'profile' && (currentProfile ? <ProfilePage user={currentProfile} isOwner={profileId === 'me' || profileId === currentUser?.id} authenticated={Boolean(currentUser)} onLogout={signOut} jokes={filteredJokes} allJokes={visibleJokes} onLike={toggleLike} onFavorite={toggleFavorite} onTag={openTag} onProfile={openProfile} onOpen={openJoke} onShare={shareJoke} onAdd={() => setShowAddModal(true)} onEdit={startEditJoke} hasMore={serverHasMore} loadingMore={loadingMore} onLoadMore={loadMoreServer} /> : <ProfileUnavailable profileId={profileId} backendAvailable={backendAvailable} />)}
+          {page === 'profile' && (currentProfile ? <ProfilePage user={currentProfile} isOwner={profileId === 'me' || profileId === currentUser?.id} authenticated={Boolean(currentUser)} onLogout={signOut} jokes={filteredJokes} allJokes={visibleJokes} onLike={toggleLike} onFavorite={toggleFavorite} onTag={openTag} onProfile={openProfile} onOpen={openJoke} onShare={shareJoke} onAdd={() => setShowAddModal(true)} onEdit={startEditJoke} onOpenStudio={() => navigate('/standup')} showToast={showToast} hasMore={serverHasMore} loadingMore={loadingMore} onLoadMore={loadMoreServer} /> : <ProfileUnavailable profileId={profileId} backendAvailable={backendAvailable} />)}
           {page === 'detail' && detailJoke ? <DetailPage joke={detailJoke} similar={similarJokes} onLike={toggleLike} onFavorite={toggleFavorite} onTag={openTag} onProfile={openProfile} onOpen={openJoke} onShare={shareJoke} onBack={() => navigate('/')} onEdit={currentUser?.id === detailJoke.author.id ? startEditJoke : undefined} /> : page === 'detail' ? <section className="detail-page"><EmptyState title="Шутка не найдена" text="В коллекции пока нет этой публикации." button="Вернуться в галактику" onClick={() => navigate('/')} /></section> : null}
           {page === 'admin' && <AdminConsole jokes={allJokes} setJokes={setAllJokes} onlineMode={backendAvailable} showToast={showToast} onRefreshTriggers={refreshPopularTriggers} />}
           {page === 'legal' && <LegalPages kind={legalPage} />}
@@ -955,10 +955,80 @@ function StandupPage({ credits, setCredits, jokes, showToast, backendAvailable, 
   const [candidates, setCandidates] = useState<Joke[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [generated, setGenerated] = useState('');
+  const [savedGenerated, setSavedGenerated] = useState('');
+  const [activeScriptId, setActiveScriptId] = useState<string | null>(null);
+  const [isSavingGenerated, setIsSavingGenerated] = useState(false);
+  const [draftSaveState, setDraftSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [draftReady, setDraftReady] = useState(false);
   const [isSuggesting, setIsSuggesting] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
   const [hasGenerated, setHasGenerated] = useState(false);
   const storyRef = useRef<HTMLTextAreaElement>(null);
+  const currentDraftIdRef = useRef<string | null>(null);
+  const savedDraftSignatureRef = useRef('');
+  const draftSaveQueueRef = useRef<Promise<void>>(Promise.resolve());
+
+  const makeDraftSignature = (storyValue: string, styleValue: string, jokeIDs: string[]) => JSON.stringify([
+    storyValue.trim(), styleValue, [...jokeIDs].sort(),
+  ]);
+
+  const persistDraft = useCallback((storyValue: string, styleValue: string, jokeIDs: string[]) => {
+    const normalizedStory = storyValue.trim();
+    if (!backendAvailable || !authenticated || !normalizedStory) return Promise.resolve<string | null>(null);
+    const signature = makeDraftSignature(normalizedStory, styleValue, jokeIDs);
+    let resultID: string | null = null;
+    const operation = draftSaveQueueRef.current.then(async () => {
+      if (signature === savedDraftSignatureRef.current && currentDraftIdRef.current) {
+        resultID = currentDraftIdRef.current;
+        return;
+      }
+      setDraftSaveState('saving');
+      try {
+        const saved = await saveStandupDraft({ story: normalizedStory, style: styleValue, jokeIds: jokeIDs });
+        resultID = String(saved.id);
+        currentDraftIdRef.current = resultID;
+        savedDraftSignatureRef.current = signature;
+        setDraftSaveState('saved');
+      } catch (error) {
+        setDraftSaveState('error');
+        throw error;
+      }
+    });
+    draftSaveQueueRef.current = operation.then(() => undefined, () => undefined);
+    return operation.then(() => resultID);
+  }, [authenticated, backendAvailable]);
+
+  useEffect(() => {
+    if (!backendAvailable || !authenticated) {
+      setDraftReady(true);
+      return;
+    }
+    let active = true;
+    setDraftReady(false);
+    loadStandupDraft().then((draft) => {
+      if (!active || !draft) return;
+      currentDraftIdRef.current = String(draft.id);
+      savedDraftSignatureRef.current = makeDraftSignature(draft.story, draft.style || 'custom', draft.joke_ids ?? []);
+      setStory(draft.story);
+      setStyle(draft.style || 'custom');
+      setSelectedIds((draft.joke_ids ?? []).map(String));
+      setDraftSaveState('saved');
+    }).catch(() => {
+      if (active) setDraftSaveState('error');
+    }).finally(() => {
+      if (active) setDraftReady(true);
+    });
+    return () => { active = false; };
+  }, [authenticated, backendAvailable]);
+
+  useEffect(() => {
+    if (!backendAvailable || !authenticated || !draftReady || isGenerating || !story.trim()) return;
+    if (makeDraftSignature(story, style, selectedIds) === savedDraftSignatureRef.current) return;
+    const timer = window.setTimeout(() => {
+      void persistDraft(story, style, selectedIds).catch(() => undefined);
+    }, 800);
+    return () => window.clearTimeout(timer);
+  }, [story, style, selectedIds, backendAvailable, authenticated, draftReady, isGenerating, persistDraft]);
 
   const handleSuggest = async () => {
     if (!backendAvailable) { showToast('Подбор шуток доступен после подключения сервера.'); return; }
@@ -966,6 +1036,7 @@ function StandupPage({ credits, setCredits, jokes, showToast, backendAvailable, 
     if (story.trim().length < 12) { showToast('Добавьте чуть больше деталей — так подберём шутки точнее.'); storyRef.current?.focus(); return; }
     setIsSuggesting(true);
     try {
+      await persistDraft(story, style, selectedIds);
       const response = await suggestJokes(story);
       setThemes(response.themes ?? []);
       setCandidates(response.jokes ?? []);
@@ -986,18 +1057,47 @@ function StandupPage({ credits, setCredits, jokes, showToast, backendAvailable, 
     } catch { /* Keep the optimistic balance until the API is reachable again. */ }
   };
 
+  const saveGeneratedEdits = async (): Promise<boolean> => {
+    if (generated === savedGenerated) return true;
+    if (!activeScriptId) { showToast('Не удалось найти монолог в истории для сохранения.'); return false; }
+    const text = generated.trim();
+    if (!text || [...text].length > 20000) { showToast('Текст должен содержать от 1 до 20000 символов.'); return false; }
+    setIsSavingGenerated(true);
+    try {
+      await updateStandupScript(activeScriptId, text);
+      setGenerated(text);
+      setSavedGenerated(text);
+      showToast('Правки монолога сохранены.');
+      return true;
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Не удалось сохранить правки.');
+      return false;
+    } finally { setIsSavingGenerated(false); }
+  };
+
   const handleGenerate = async () => {
     if (!backendAvailable) { showToast('Генерация доступна после подключения сервера.'); return; }
     if (!authenticated) { showToast('Войдите через Яндекс ID, чтобы сохранить монолог и списать генерацию.'); return; }
-    if (credits < 1) { onTopUp(); return; }
     if (story.trim().length < 12) { showToast('Сначала расскажите свою историю.'); storyRef.current?.focus(); return; }
-    setCredits((value) => value - 1);
-    setGenerated(''); setHasGenerated(false); setIsGenerating(true);
+    if (credits < 1) {
+      try { await persistDraft(story, style, selectedIds); }
+      catch { showToast('Не удалось сохранить историю. Проверьте подключение и попробуйте снова.'); return; }
+      onTopUp();
+      return;
+    }
+    if (hasGenerated && generated !== savedGenerated && !(await saveGeneratedEdits())) return;
+
+    setIsGenerating(true);
+    let generationScriptID = '';
     let received = '';
     try {
+      generationScriptID = await persistDraft(story, style, selectedIds) ?? '';
+      if (!generationScriptID) throw new Error('Не удалось сохранить историю перед генерацией.');
+      setCredits((value) => value - 1);
+      setGenerated(''); setSavedGenerated(''); setHasGenerated(false); setActiveScriptId(null);
       const response = await fetch('/api/standup/generate', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ story, style, joke_ids: selectedIds }),
+        body: JSON.stringify({ story, style, joke_ids: selectedIds, script_id: generationScriptID }),
       });
       if (!response.ok) {
         const payload = await response.json().catch(() => null);
@@ -1036,8 +1136,9 @@ function StandupPage({ credits, setCredits, jokes, showToast, backendAvailable, 
       setIsGenerating(false);
       await syncCredits();
       if (received) {
-        setHasGenerated(true);
-        showToast('Поток прервался. Сохранённая часть монолога осталась на экране.');
+        setHasGenerated(true); setSavedGenerated(received); setActiveScriptId(generationScriptID);
+        currentDraftIdRef.current = null;
+        showToast('Поток прервался. Получившаяся часть сохранена в истории.');
       } else {
         showToast(error instanceof Error ? error.message : 'Не удалось связаться с сервером генерации.');
       }
@@ -1046,12 +1147,13 @@ function StandupPage({ credits, setCredits, jokes, showToast, backendAvailable, 
     if (!received) {
       setIsGenerating(false);
       await syncCredits();
-      showToast('Сервер не вернул текст монолога. Баланс обновлён.');
+      showToast('Сервер не вернул текст монолога. Черновик сохранён, баланс обновлён.');
       return;
     }
     await syncCredits();
-    setIsGenerating(false); setHasGenerated(true);
-    showToast('Монолог готов. Хорошего выступления!');
+    setIsGenerating(false); setHasGenerated(true); setSavedGenerated(received); setActiveScriptId(generationScriptID);
+    currentDraftIdRef.current = null;
+    showToast('Монолог готов и сохранён в истории. Хорошего выступления!');
   };
 
   const toggleCandidate = (id: string) => setSelectedIds((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
@@ -1067,8 +1169,8 @@ function StandupPage({ credits, setCredits, jokes, showToast, backendAvailable, 
       <div className="studio-main-column">
         <section className="panel story-panel">
           <div className="panel-heading"><div><div className="step-kicker"><span>01</span> ВАША ИСТОРИЯ</div><h2>С чего всё началось?</h2><p>Напишите как другу — редактор поможет найти смешное.</p></div><span className="optional-label">ЛИЧНОЕ ОСТАЁТСЯ ЛИЧНЫМ</span></div>
-          <div className="story-input-wrap"><textarea ref={storyRef} value={story} onChange={(event) => setStory(event.target.value)} placeholder="Расскажите о случае, который вас удивил, разозлил или рассмешил… Например: «Заказал доставку на работу, но курьер позвонил, когда я был в лифте. В итоге мы оба приехали не туда…»" maxLength={3500} /><button className="story-voice" onClick={() => onVoice((value) => setStory((current) => current ? `${current} ${value}` : value))}><Mic size={15} />Диктовать</button><span className="character-count">{story.length} / 3500</span></div>
-          <div className="story-actions"><span><LockKeyhole size={13} />История видна только вам</span><button className="button button-secondary" disabled={isSuggesting || story.trim().length < 12} onClick={() => void handleSuggest()}>{isSuggesting ? <LoaderCircle size={15} className="spin" /> : <Wand2 size={15} />}{isSuggesting ? 'Ищем темы…' : 'Подобрать шутки в тему'}<ArrowRight size={14} /></button></div>
+          <div className="story-input-wrap"><textarea ref={storyRef} value={story} onChange={(event) => setStory(event.target.value)} onBlur={() => { void persistDraft(story, style, selectedIds).catch(() => undefined); }} placeholder="Расскажите о случае, который вас удивил, разозлил или рассмешил… Например: «Заказал доставку на работу, но курьер позвонил, когда я был в лифте. В итоге мы оба приехали не туда…»" maxLength={3500} /><button className="story-voice" onClick={() => onVoice((value) => setStory((current) => current ? `${current} ${value}` : value))}><Mic size={15} />Диктовать</button><span className="character-count">{story.length} / 3500</span></div>
+          <div className="story-actions"><span><LockKeyhole size={13} />{authenticated ? 'История видна только вам' : 'Войдите, чтобы сохранять историю'}</span>{authenticated && <span className={`draft-save-status draft-save-${draftSaveState}`}>{draftSaveState === 'saving' ? <><LoaderCircle size={12} className="spin" />Сохраняем…</> : draftSaveState === 'saved' ? <><Check size={12} />Черновик сохранён</> : draftSaveState === 'error' ? 'Не удалось сохранить' : 'Автосохранение'}</span>}<button className="button button-secondary" disabled={isSuggesting || story.trim().length < 12} onClick={() => void handleSuggest()}>{isSuggesting ? <LoaderCircle size={15} className="spin" /> : <Wand2 size={15} />}{isSuggesting ? 'Ищем темы…' : 'Подобрать шутки в тему'}<ArrowRight size={14} /></button></div>
         </section>
 
         <section className="panel matches-panel">
@@ -1081,7 +1183,11 @@ function StandupPage({ credits, setCredits, jokes, showToast, backendAvailable, 
 
       <aside className="studio-side-column">
         <section className="panel style-panel"><div className="panel-heading"><div><div className="step-kicker"><span>03</span> ПОДАЧА</div><h2>Выберите настроение</h2><p>Не копируйте — найдите свою интонацию.</p></div></div><div className="style-list">{STYLE_PRESETS.map((preset) => <button key={preset.id} className={`style-option ${style === preset.id ? 'style-option-active' : ''}`} onClick={() => setStyle(preset.id)}><span className="style-avatar" style={{ '--style-color': preset.color } as React.CSSProperties}>{preset.initials}</span><span className="style-option-copy"><b>{preset.title}</b><small>{preset.subtitle}</small></span><span className="style-radio"><i /></span></button>)}</div><div className="style-description"><Info size={13} /><span>{STYLE_PRESETS.find((preset) => preset.id === style)?.description}</span></div><button className="button button-primary generate-button" onClick={() => void handleGenerate()} disabled={isGenerating || story.trim().length < 12}><Sparkles size={16} />{isGenerating ? 'Собираем ваш монолог…' : 'Создать монолог'}<span className="generate-cost"><Zap size={12} />1</span></button><div className="generation-footnote">Одна генерация спишется с баланса</div></section>
-        <section className={`panel output-panel ${generated ? 'output-panel-active' : ''}`}><div className="output-heading"><div><span className="output-live"><i className={isGenerating ? 'output-dot-blink' : ''} />{isGenerating ? 'ПИШЕМ В РЕАЛЬНОМ ВРЕМЕНИ' : hasGenerated ? 'ВАШ МОНОЛОГ' : 'РЕЗУЛЬТАТ ПОЯВИТСЯ ЗДЕСЬ'}</span><h2>{hasGenerated ? 'Проверьте материал' : 'Сцена свободна'}</h2></div>{generated && <button className="icon-button" onClick={() => void copyMonologue()} aria-label="Скопировать монолог"><Copy size={15} /></button>}</div>{generated ? <div className="monologue-output">{generated}{isGenerating && <span className="typing-cursor">▍</span>}</div> : <div className="output-placeholder"><span className="output-placeholder-mark">“</span><p>Сначала история. Потом — хорошие шутки.<br />А пока здесь чистый лист.</p><div className="stage-lights"><i /><i /><i /></div></div>}{hasGenerated && <div className="output-actions"><button className="button button-secondary button-small" onClick={() => void handleGenerate()} disabled={isGenerating}><Sparkles size={14} />Ещё вариант · 1 генерация</button><span><Check size={13} />Можно доработать вручную</span></div>}</section>
+        <section className={`panel output-panel ${generated ? 'output-panel-active' : ''}`}>
+          <div className="output-heading"><div><span className="output-live"><i className={isGenerating ? 'output-dot-blink' : ''} />{isGenerating ? 'ПИШЕМ В РЕАЛЬНОМ ВРЕМЕНИ' : hasGenerated ? 'ВАШ МОНОЛОГ' : 'РЕЗУЛЬТАТ ПОЯВИТСЯ ЗДЕСЬ'}</span><h2>{hasGenerated ? 'Проверьте материал' : 'Сцена свободна'}</h2></div>{generated && !isGenerating && <button className="button button-secondary button-small output-copy-button" onClick={() => void copyMonologue()}><Copy size={14} />Скопировать</button>}</div>
+          {generated ? hasGenerated && !isGenerating ? <textarea className="monologue-output monologue-editor" value={generated} onChange={(event) => setGenerated(event.target.value)} maxLength={20000} aria-label="Редактировать сгенерированный монолог" /> : <div className="monologue-output">{generated}{isGenerating && <span className="typing-cursor">▍</span>}</div> : <div className="output-placeholder"><span className="output-placeholder-mark">“</span><p>Сначала история. Потом — хорошие шутки.<br />А пока здесь чистый лист.</p><div className="stage-lights"><i /><i /><i /></div></div>}
+          {hasGenerated && <div className="output-actions"><button className="button button-secondary button-small" onClick={() => void handleGenerate()} disabled={isGenerating || isSavingGenerated}><Sparkles size={14} />Ещё вариант · 1 генерация</button><div className="output-edit-actions">{generated !== savedGenerated ? <button className="button button-primary button-small" onClick={() => void saveGeneratedEdits()} disabled={isSavingGenerated}>{isSavingGenerated ? <LoaderCircle size={13} className="spin" /> : <Check size={13} />}{isSavingGenerated ? 'Сохраняем…' : 'Сохранить правки'}</button> : <span><Check size={13} />Изменения сохранены</span>}<span className="output-edit-note">Можно доработать вручную · до 20 000 символов</span></div></div>}
+        </section>
       </aside>
     </div>
     <div className="studio-bottom-note"><Sparkles size={14} /><span>Хороший материал начинается с правды. Даже если она слегка преувеличена.</span><button onClick={() => onTopUp()}>Тарифы и генерации <ArrowRight size={13} /></button></div>
@@ -1101,13 +1207,49 @@ function ProfileUnavailable({ profileId, backendAvailable }: { profileId: string
   return <section className="profile-page"><div className="empty-state"><span className="empty-icon">{isOwnProfile ? <LockKeyhole size={20} /> : <UserRound size={20} />}</span><h3>{isOwnProfile ? backendAvailable ? 'Войдите, чтобы открыть профиль' : 'Профиль временно недоступен' : 'Профиль не найден'}</h3><p>{isOwnProfile ? backendAvailable ? 'После входа здесь появятся ваши публикации и сохранённые шутки.' : 'Подключите сервер, чтобы загрузить профиль.' : 'Публичный профиль появится здесь после первой публикации автора.'}</p>{isOwnProfile && backendAvailable && <a className="button button-secondary button-small" href="/auth/yandex/login">Войти через Яндекс <ArrowRight size={14} /></a>}</div></section>;
 }
 
-function ProfilePage({ user, isOwner, authenticated, onLogout, jokes, allJokes, onLike, onFavorite, onTag, onProfile, onOpen, onShare, onAdd, onEdit, hasMore, loadingMore, onLoadMore }: {
+function ProfilePage({ user, isOwner, authenticated, onLogout, jokes, allJokes, onLike, onFavorite, onTag, onProfile, onOpen, onShare, onAdd, onEdit, onOpenStudio, showToast, hasMore, loadingMore, onLoadMore }: {
   user: Author; isOwner: boolean; authenticated: boolean; onLogout: () => void; jokes: Joke[]; allJokes: Joke[]; onLike: (id: string) => void; onFavorite: (id: string) => void;
   onTag: (tag: string) => void; onProfile: (id: string) => void; onOpen: (id: string) => void; onShare: (id: string) => void; onAdd: () => void; onEdit?: (joke: Joke) => void;
-  hasMore: boolean; loadingMore: boolean; onLoadMore: () => Promise<void>;
+  onOpenStudio: () => void; showToast: (message: string) => void; hasMore: boolean; loadingMore: boolean; onLoadMore: () => Promise<void>;
 }) {
-  const [tab, setTab] = useState<'posts' | 'favorites'>('posts');
+  const [tab, setTab] = useState<'posts' | 'favorites' | 'standups'>('posts');
+  const [standupScripts, setStandupScripts] = useState<StandupScript[]>([]);
+  const [standupPage, setStandupPage] = useState(1);
+  const [standupHasMore, setStandupHasMore] = useState(false);
+  const [loadingStandups, setLoadingStandups] = useState(false);
+  const [standupError, setStandupError] = useState('');
+  const [editingScriptId, setEditingScriptId] = useState<string | null>(null);
+  const [editingScriptText, setEditingScriptText] = useState('');
+  const [savingScriptId, setSavingScriptId] = useState<string | null>(null);
   const profileJokes = isOwner ? allJokes.filter((joke) => joke.author.id === user.id) : jokes;
+  useEffect(() => {
+    setTab('posts');
+    setEditingScriptId(null);
+    setEditingScriptText('');
+  }, [user.id]);
+  useEffect(() => {
+    if (isOwner && authenticated) return;
+    setStandupScripts([]);
+    setStandupHasMore(false);
+    setStandupPage(1);
+    setEditingScriptId(null);
+    setEditingScriptText('');
+  }, [isOwner, authenticated]);
+  useEffect(() => {
+    if (tab !== 'standups' || !isOwner || !authenticated) return;
+    let active = true;
+    setLoadingStandups(true);
+    setStandupError('');
+    loadStandupHistory(1).then((result) => {
+      if (!active) return;
+      setStandupScripts(result.scripts);
+      setStandupHasMore(result.hasMore);
+      setStandupPage(1);
+    }).catch((error) => {
+      if (active) setStandupError(error instanceof Error ? error.message : 'Не удалось загрузить историю стендапов.');
+    }).finally(() => { if (active) setLoadingStandups(false); });
+    return () => { active = false; };
+  }, [tab, isOwner, authenticated, user.id]);
   const visible = tab === 'favorites' && isOwner ? allJokes.filter((joke) => joke.favorited) : profileJokes;
   const likes = user.totalLikes ?? profileJokes.reduce((sum, joke) => sum + joke.likesCount, 0);
   const jokeCount = user.jokesCount ?? profileJokes.length;
@@ -1116,7 +1258,52 @@ function ProfilePage({ user, isOwner, authenticated, onLogout, jokes, allJokes, 
     try { await navigator.clipboard.writeText(`${window.location.origin}/user/${encodeURIComponent(user.id)}`); }
     catch { /* sharing from Web Share API below */ }
   };
-  return <section className="profile-page"><div className="profile-cover"><span className="cover-orbit cover-orbit-a" /><span className="cover-orbit cover-orbit-b" /><span className="cover-glow" /><span className="cover-star cover-star-a">✦</span><span className="cover-star cover-star-b">✧</span><span className="cover-label">АВТОРСКАЯ ОРБИТА</span></div><div className="profile-identity"><div className="profile-avatar-wrap"><Avatar user={user} size="large" /></div><div className="profile-heading-copy"><div className="profile-name-row"><h1>{user.username}</h1>{isOwner && <span className="profile-owner-pill"><UserRound size={12} />Это вы</span>}</div><p>{user.bio || 'Описание не добавлено.'}</p><span className="profile-joined"><Clock3 size={13} />{joined}</span></div><div className="profile-actions"><button className="button button-secondary" onClick={() => { void shareProfile(); if (navigator.share) navigator.share({ title: `Профиль ${user.username}`, url: `${window.location.origin}/user/${user.id}` }).catch(() => undefined); }}><Share2 size={15} />Поделиться профилем</button>{isOwner && <>{authenticated ? <button type="button" className="profile-login-link" onClick={() => void onLogout()}>Выйти из аккаунта <ArrowUpRight size={12} /></button> : <a className="profile-login-link" href="/auth/yandex/login">Войти через Яндекс <ArrowUpRight size={12} /></a>}<button className="button button-primary" onClick={onAdd}><Plus size={15} />Новая шутка</button></>}</div></div><div className="profile-stats"><div><b>{jokeCount}</b><span>шуток</span></div><div><b>{likes.toLocaleString('ru-RU')}</b><span>лайков</span></div><div><b>{profileJokes.reduce((sum, joke) => sum + joke.favoritesCount, 0)}</b><span>сохранений</span></div></div><div className="profile-tabs"><button className={tab === 'posts' ? 'profile-tab-active' : ''} onClick={() => setTab('posts')}><FileText size={15} />Публикации <span>{jokeCount}</span></button>{isOwner && <button className={tab === 'favorites' ? 'profile-tab-active' : ''} onClick={() => setTab('favorites')}><Bookmark size={15} />Избранное <span>{allJokes.filter((joke) => joke.favorited).length}</span><LockKeyhole size={12} /></button>}</div>{visible.length ? <div className="feed-grid profile-feed">{visible.map((joke) => <JokeCard key={joke.id} joke={joke} onLike={onLike} onFavorite={onFavorite} onTag={onTag} onProfile={onProfile} onOpen={onOpen} onShare={onShare} onEdit={tab === 'posts' && isOwner ? onEdit : undefined} />)}</div> : <EmptyState title={tab === 'favorites' ? 'В избранном пока пусто' : isOwner ? 'Ваша первая шутка ещё впереди' : 'Публикаций пока нет'} text={tab === 'favorites' ? 'Сохранённые шутки доступны только вам.' : 'Новая авторская шутка появится здесь.'} button={isOwner && tab === 'posts' ? 'Добавить шутку' : undefined} onClick={onAdd} />}{tab === 'posts' && hasMore && <div className="feed-sentinel"><span>{loadingMore ? 'Загружаем публикации…' : 'У автора есть ещё публикации.'}</span><button disabled={loadingMore} onClick={() => void onLoadMore()}>{loadingMore ? 'Загружаем…' : 'Показать ещё'}</button></div>}</section>;
+  const loadMoreStandups = async () => {
+    if (loadingStandups || !standupHasMore) return;
+    setLoadingStandups(true);
+    setStandupError('');
+    try {
+      const nextPage = standupPage + 1;
+      const result = await loadStandupHistory(nextPage);
+      setStandupScripts((current) => [...current, ...result.scripts]);
+      setStandupHasMore(result.hasMore);
+      setStandupPage(nextPage);
+    } catch (error) {
+      setStandupError(error instanceof Error ? error.message : 'Не удалось загрузить историю стендапов.');
+    } finally { setLoadingStandups(false); }
+  };
+  const copyStandup = async (text: string) => {
+    try { await navigator.clipboard.writeText(text); showToast('Стендап скопирован в буфер обмена.'); }
+    catch { showToast('Не получилось скопировать текст.'); }
+  };
+  const saveHistoryScript = async (id: string) => {
+    const text = editingScriptText.trim();
+    if (!text || [...text].length > 20000) { showToast('Текст должен содержать от 1 до 20000 символов.'); return; }
+    setSavingScriptId(id);
+    try {
+      await updateStandupScript(id, text);
+      setStandupScripts((current) => current.map((script) => script.id === id ? { ...script, generated_text: text, updated_at: new Date().toISOString() } : script));
+      setEditingScriptId(null);
+      setEditingScriptText('');
+      showToast('Правки стендапа сохранены.');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Не удалось сохранить правки.');
+    } finally { setSavingScriptId(null); }
+  };
+  return <section className="profile-page"><div className="profile-cover"><span className="cover-orbit cover-orbit-a" /><span className="cover-orbit cover-orbit-b" /><span className="cover-glow" /><span className="cover-star cover-star-a">✦</span><span className="cover-star cover-star-b">✧</span><span className="cover-label">АВТОРСКАЯ ОРБИТА</span></div><div className="profile-identity"><div className="profile-avatar-wrap"><Avatar user={user} size="large" /></div><div className="profile-heading-copy"><div className="profile-name-row"><h1>{user.username}</h1>{isOwner && <span className="profile-owner-pill"><UserRound size={12} />Это вы</span>}</div><p>{user.bio || 'Описание не добавлено.'}</p><span className="profile-joined"><Clock3 size={13} />{joined}</span></div><div className="profile-actions"><button className="button button-secondary" onClick={() => { void shareProfile(); if (navigator.share) navigator.share({ title: `Профиль ${user.username}`, url: `${window.location.origin}/user/${user.id}` }).catch(() => undefined); }}><Share2 size={15} />Поделиться профилем</button>{isOwner && <>{authenticated ? <button type="button" className="profile-login-link" onClick={() => void onLogout()}>Выйти из аккаунта <ArrowUpRight size={12} /></button> : <a className="profile-login-link" href="/auth/yandex/login">Войти через Яндекс <ArrowUpRight size={12} /></a>}<button className="button button-primary" onClick={onAdd}><Plus size={15} />Новая шутка</button></>}</div></div><div className="profile-stats"><div><b>{jokeCount}</b><span>шуток</span></div><div><b>{likes.toLocaleString('ru-RU')}</b><span>лайков</span></div><div><b>{profileJokes.reduce((sum, joke) => sum + joke.favoritesCount, 0)}</b><span>сохранений</span></div></div><div className="profile-tabs">
+    <button className={tab === 'posts' ? 'profile-tab-active' : ''} onClick={() => setTab('posts')}><FileText size={15} />Публикации <span>{jokeCount}</span></button>
+    {isOwner && <button className={tab === 'favorites' ? 'profile-tab-active' : ''} onClick={() => setTab('favorites')}><Bookmark size={15} />Избранное <span>{allJokes.filter((joke) => joke.favorited).length}</span><LockKeyhole size={12} /></button>}
+    {isOwner && <button className={tab === 'standups' ? 'profile-tab-active' : ''} onClick={() => setTab('standups')}><Sparkles size={15} />Мои стендапы <span>{standupScripts.length}</span><LockKeyhole size={12} /></button>}
+  </div>
+  {tab === 'standups' && isOwner ? <div className="standup-history-panel">
+    {standupError && <p className="standup-history-error" role="alert">{standupError}</p>}
+    {standupScripts.length ? <div className="standup-history-list">{standupScripts.map((script) => <article className="standup-history-card" key={script.id}>
+      <div className="standup-history-header"><div><span className={`standup-history-kind ${script.is_draft ? 'standup-history-kind-draft' : ''}`}>{script.is_draft ? 'ЧЕРНОВИК' : 'МОНОЛОГ'}</span><b>{STYLE_PRESETS.find((preset) => preset.id === script.style)?.title ?? 'Свой стиль'}</b></div><time dateTime={script.updated_at}>{new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(script.updated_at || script.created_at))}</time></div>
+      <div className="standup-history-section"><div className="standup-history-label"><FileText size={14} />Ваша история</div><p>{script.story}</p></div>
+      {script.is_draft ? <div className="standup-history-draft-note"><span>Черновик сохраняется автоматически и виден только вам.</span><button className="button button-secondary button-small" onClick={onOpenStudio}>Продолжить в студии <ArrowRight size={13} /></button></div> : <div className="standup-history-section"><div className="standup-history-label"><Sparkles size={14} />Сгенерированный стендап</div>{editingScriptId === script.id ? <textarea className="standup-history-editor" value={editingScriptText} onChange={(event) => setEditingScriptText(event.target.value)} maxLength={20000} aria-label="Редактировать стендап" /> : <p className="standup-history-text">{script.generated_text}</p>}<div className="standup-history-actions">{editingScriptId === script.id ? <><button className="button button-primary button-small" onClick={() => void saveHistoryScript(script.id)} disabled={savingScriptId === script.id}>{savingScriptId === script.id ? <LoaderCircle size={13} className="spin" /> : <Check size={13} />}{savingScriptId === script.id ? 'Сохраняем…' : 'Сохранить правки'}</button><button className="button button-secondary button-small" onClick={() => { setEditingScriptId(null); setEditingScriptText(''); }} disabled={savingScriptId === script.id}>Отмена</button></> : <><button className="button button-secondary button-small" onClick={() => void copyStandup(script.generated_text)}><Copy size={13} />Скопировать стендап</button><button className="button button-ghost button-small" onClick={() => { setEditingScriptId(script.id); setEditingScriptText(script.generated_text); }}><FileText size={13} />Редактировать</button></>}</div></div>}
+    </article>)}</div> : loadingStandups ? <div className="standup-history-loading"><LoaderCircle size={17} className="spin" />Загружаем вашу историю…</div> : <EmptyState title="Пока нет сохранённых стендапов" text="Расскажите историю в Студии стендапа — черновик и результат появятся здесь. Видите эту вкладку только вы." button="Открыть студию" onClick={onOpenStudio} />}
+    {standupHasMore && <div className="feed-sentinel"><span>{loadingStandups ? 'Загружаем историю…' : 'В истории есть ещё записи.'}</span><button disabled={loadingStandups} onClick={() => void loadMoreStandups()}>{loadingStandups ? 'Загружаем…' : 'Показать ещё'}</button></div>}
+  </div> : tab !== 'standups' ? <>{visible.length ? <div className="feed-grid profile-feed">{visible.map((joke) => <JokeCard key={joke.id} joke={joke} onLike={onLike} onFavorite={onFavorite} onTag={onTag} onProfile={onProfile} onOpen={onOpen} onShare={onShare} onEdit={tab === 'posts' && isOwner ? onEdit : undefined} />)}</div> : <EmptyState title={tab === 'favorites' ? 'В избранном пока пусто' : isOwner ? 'Ваша первая шутка ещё впереди' : 'Публикаций пока нет'} text={tab === 'favorites' ? 'Сохранённые шутки доступны только вам.' : 'Новая авторская шутка появится здесь.'} button={isOwner && tab === 'posts' ? 'Добавить шутку' : undefined} onClick={onAdd} />}{tab === 'posts' && hasMore && <div className="feed-sentinel"><span>{loadingMore ? 'Загружаем публикации…' : 'У автора есть ещё публикации.'}</span><button disabled={loadingMore} onClick={() => void onLoadMore()}>{loadingMore ? 'Загружаем…' : 'Показать ещё'}</button></div>}</> : null}</section>;
 }
 
 function DetailPage({ joke, similar, onLike, onFavorite, onTag, onProfile, onOpen, onShare, onBack, onEdit }: {

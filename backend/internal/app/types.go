@@ -116,3 +116,15 @@ type ImportStatus struct {
 	Error     string    `json:"error,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 }
+
+type StandupScript struct {
+	ID            string    `json:"id"`
+	UserID        int64     `json:"-"`
+	Story         string    `json:"story"`
+	Style         string    `json:"style"`
+	JokeIDs       []string  `json:"joke_ids"`
+	GeneratedText string    `json:"generated_text"`
+	IsDraft       bool      `json:"is_draft"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
+}

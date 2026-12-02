@@ -107,8 +107,14 @@ CREATE TABLE IF NOT EXISTS standup_scripts (
     style TEXT NOT NULL,
     used_joke_ids BIGINT[] NOT NULL DEFAULT '{}',
     generated_text TEXT NOT NULL DEFAULT '',
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    is_draft BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE standup_scripts ADD COLUMN IF NOT EXISTS is_draft BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE standup_scripts ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+CREATE INDEX IF NOT EXISTS standup_scripts_user_created_idx ON standup_scripts(user_id, created_at DESC, id DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS standup_one_draft_per_user_idx ON standup_scripts(user_id) WHERE is_draft=TRUE;
 
 CREATE TABLE IF NOT EXISTS import_jobs (
     id BIGSERIAL PRIMARY KEY,

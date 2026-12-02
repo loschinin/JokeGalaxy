@@ -30,6 +30,10 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("POST /api/onboarding/complete", s.handleOnboardingComplete)
 
 	mux.HandleFunc("POST /api/standup/suggest-jokes", s.handleSuggestJokes)
+	mux.HandleFunc("GET /api/standup/history", s.handleStandupHistory)
+	mux.HandleFunc("GET /api/standup/draft", s.handleGetStandupDraft)
+	mux.HandleFunc("PUT /api/standup/draft", s.handleSaveStandupDraft)
+	mux.HandleFunc("PATCH /api/standup/history/{id}", s.handleUpdateStandupScript)
 	mux.HandleFunc("POST /api/standup/generate", s.handleGenerateMonologue)
 	mux.HandleFunc("POST /api/payments/create", s.handleCreatePayment)
 	mux.HandleFunc("POST /api/payments/webhook", s.handlePaymentWebhook)
