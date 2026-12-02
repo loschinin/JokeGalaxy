@@ -78,6 +78,14 @@ GitHub Actions собирает frontend и статический Go-бинар
 
 Задайте `APP_ENV=production`, HTTPS-адрес `SITE_URL`, PostgreSQL, OAuth/AI/платёжные ключи и случайный `JWT_SECRET` длиной не менее 32 байт через GitHub Secrets, а не в Git. Перечень Secrets, первичная настройка VPS и ограничения деплоя описаны в [инструкции по GitHub Actions и Ubuntu](deploy/README.md). Для публикации шуток, лайков, избранного, стендап-генерации и редакторских действий требуется сессия; права администратора проверяются на backend для каждого запроса.
 
+## Версия проекта (SemVer)
+
+Текущая SemVer-версия хранится в корневом `VERSION`; `frontend/package.json` и `frontend/package-lock.json` должны ей соответствовать. CI проверяет согласованность всех трёх значений.
+
+Workflow `.github/workflows/version-bump.yml` автоматически повышает версию при каждом обычном push в `main` (кроме собственного version-only commit) и сохраняет её отдельным commit. Для push, связанного с PR, тип изменения задаётся меткой: без SemVer-метки — `patch`, `semver:minor` — `minor`, `semver:major` — `major`; `semver:patch` можно указать явно. На одном PR должна быть не более чем одна метка `semver:*`. Прямой push без связанного PR получает `patch`. Не меняй версию вручную в обычном PR — после его слияния это сделает workflow. Для редкой ручной корректировки доступны `node scripts/version.mjs bump patch`, `node scripts/version.mjs bump minor`, `node scripts/version.mjs bump major` и `node scripts/version.mjs check`.
+
+Workflow использует `contents: write`, чтобы GitHub Actions мог сохранить автоматическое повышение версии в `main`; правила защиты ветки должны разрешать запись Actions bot. Автоматизация только обновляет номер версии — она не создаёт Git-теги и не публикует GitHub Releases. Для текущего процесса отдельная публикация релизов не нужна.
+
 ## CSV-импорт и полный экспорт
 
 Загрузка доступна только администратору. Файл должен быть в UTF-8, разделитель — `;`, размер — до 10 МБ, максимум — 50 000 строк. Обязательные колонки — `id;text;triggers;cluster`, необязательная — `is_adult`; при наличии заголовка колонки сопоставляются независимо от порядка:
