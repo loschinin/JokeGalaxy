@@ -7,9 +7,9 @@ const seller = {
 };
 
 const packages = [
-  { amount: 50, price: 50, label: 'На пробу', description: '50 генераций стендапа в JokeGalaxy.' },
-  { amount: 100, price: 80, label: 'Больше генераций', description: '100 генераций стендапа в JokeGalaxy.' },
-  { amount: 200, price: 140, label: 'Для регулярных выходов', description: '200 генераций стендапа в JokeGalaxy.' },
+  { amount: 50, price: 50, label: 'На пробу' },
+  { amount: 100, price: 80, label: 'Больше генераций' },
+  { amount: 200, price: 140, label: 'Для регулярных выходов' },
 ];
 
 function SellerContact() {
@@ -38,12 +38,12 @@ function PaymentsPage() {
     <section className="legal-panel" aria-labelledby="payment-packages-title">
       <div className="step-kicker"><span>01</span> ПАКЕТЫ ГЕНЕРАЦИЙ</div>
       <h2 id="payment-packages-title">Выберите пакет</h2>
-      <p>Одна генерация расходуется на один запрос и создание одного текстового монолога.</p>
+      <p>Одна генерация — один запрос на создание монолога.</p>
       <div className="legal-price-grid">
         {packages.map((item) => <article className="legal-price-card" key={item.amount}>
           <span className="legal-price-card-label">ПАКЕТ</span>
           <h3>{item.amount} генераций</h3>
-          <p>{item.label} · {item.description}</p>
+          <p>{item.label}</p>
           <strong>{item.price} ₽</strong>
         </article>)}
       </div>
@@ -90,7 +90,7 @@ function OfferPage() {
       <section>
         <h2>1. Исполнитель и предмет оферты</h2>
         <p>Исполнитель — {seller.name}, плательщик налога на профессиональный доход (самозанятый), ИНН {seller.inn}. Исполнитель предоставляет через сайт <a href="https://jokegalaxy.ru">jokegalaxy.ru</a> доступ к цифровой услуге создания текстовых стендап-монологов.</p>
-        <p>Покупатель приобретает пакет генераций, которые можно использовать в аккаунте JokeGalaxy. Одна генерация даёт возможность отправить один запрос на создание монолога.</p>
+        <p>Покупатель приобретает пакет генераций для аккаунта JokeGalaxy. Одна генерация — один запрос на создание монолога.</p>
       </section>
 
       <section>
