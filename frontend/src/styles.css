@@ -734,7 +734,9 @@ a { color: inherit; text-decoration: none; }
 .onboarding-next-label { color: #1a1826; font-size: 13px; font-weight: 700; }
 .onboarding-actions > button:not(.onboarding-next) { border: 0; color: #8589a2; background: transparent; font-size: 10px; cursor: pointer; }
 .next-arrow { font-size: 16px; margin-left: 3px; vertical-align: -1px; }
-.add-modal, .credits-modal { padding: 23px; }
+.add-modal, .credits-modal, .share-joke-modal { padding: 23px; }
+.share-joke-actions { display: grid; gap: 8px; }
+.share-joke-actions .button { width: 100%; min-height: 42px; justify-content: flex-start; }
 .modal-header { display: flex; align-items: center; gap: 11px; }
 .modal-orbit-icon { width: 34px; height: 34px; display: grid; place-items: center; border: 1px solid rgba(243,207,130,.2); border-radius: 10px; color: var(--gold); background: rgba(243,207,130,.09); }
 .modal-header h2 { margin: 4px 0 0; color: #f0eef8; font-family: 'Manrope', sans-serif; font-size: 18px; letter-spacing: -.4px; }

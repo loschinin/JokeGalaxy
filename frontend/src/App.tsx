@@ -2,12 +2,13 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import {
   ArrowRight, ArrowUpRight, Bookmark, Check, ChevronDown, ChevronRight, CircleDollarSign,
   Clock3, Compass, Copy, CreditCard, Download, FileText, Heart, Home, Info, LoaderCircle, LockKeyhole,
-  Menu, Mic, Plus, Search, Share2, Shield, Sparkles, Star, Tags, ThumbsUp, Upload, UserRound,
+  Menu, Mic, Plus, Search, Send, Share2, Shield, Sparkles, Star, Tags, ThumbsUp, Upload, UserRound,
   Wand2, X, Zap,
 } from 'lucide-react';
 const Galaxy = lazy(() => import('./Galaxy').then((module) => ({ default: module.Galaxy })));
 import { analyzeJoke, downloadAdminJokesCSV, loadStandupDraft, loadStandupHistory, saveStandupDraft, searchJokes, suggestJokes, submitJoke, toggleJokeAction, updateAdminJoke, updateJoke, updateStandupScript } from './api';
 import { clusters, rankLocally, shortClusterName } from './data';
+import { copyTextToClipboard } from './clipboard';
 import { truncateJokePreview } from './text';
 import LegalPages, { type LegalPageKind } from './LegalPages';
 import type { Author, Joke, JokeSearchResponse, SearchMode, SortMode, StandupScript } from './types';
@@ -67,6 +68,27 @@ function Toast({ message, onClose }: { message: string; onClose: () => void }) {
     return () => window.clearTimeout(timer);
   }, [message, onClose]);
   return <div className="toast" role="status"><span className="toast-mark"><Check size={15} /></span>{message}<button onClick={onClose} aria-label="Закрыть"><X size={15} /></button></div>;
+}
+
+function ShareJokeModal({ joke, onClose, onToast }: { joke: Joke; onClose: () => void; onToast: (message: string) => void }) {
+  const url = `${window.location.origin}/joke/${encodeURIComponent(joke.id)}`;
+  const telegramURL = `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(joke.text)}`;
+  const fullText = `${joke.text}\n\n${url}`;
+  const copy = async (text: string, message: string) => {
+    try {
+      await copyTextToClipboard(text);
+      onClose();
+      onToast(message);
+    } catch {
+      onToast('Не удалось скопировать текст. Проверьте разрешение браузера на буфер обмена.');
+    }
+  };
+
+  return <ModalFrame onClose={onClose} className="share-joke-modal">
+    <div className="modal-header"><span className="modal-orbit-icon"><Share2 size={17} /></span><div><span className="section-kicker">ПЕРЕДАТЬ ШУТКУ ЦЕЛИКОМ</span><h2>Поделиться</h2></div><button className="modal-close-inline" onClick={onClose} aria-label="Закрыть"><X size={17} /></button></div>
+    <p className="modal-intro">Выберите способ: Telegram откроет сообщение с текстом и ссылкой, а для MAX и других приложений скопируйте их вместе одним сообщением.</p>
+    <div className="share-joke-actions"><a className="button button-primary" href={telegramURL} target="_blank" rel="noreferrer" onClick={onClose}><Send size={15} />Отправить в Telegram<ArrowRight size={14} /></a><button className="button button-secondary" onClick={() => void copy(fullText, 'Полный текст шутки и ссылка скопированы. Вставьте их в MAX или другое приложение.')}><Copy size={15} />Скопировать текст и ссылку</button><button className="button button-ghost" onClick={() => void copy(url, 'Ссылка на шутку скопирована.')}><Share2 size={15} />Скопировать только ссылку</button></div>
+  </ModalFrame>;
 }
 
 function JokeCard({
@@ -147,6 +169,7 @@ function App() {
   const [toastMessage, setToastMessage] = useState('');
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingJoke, setEditingJoke] = useState<Joke | null>(null);
+  const [sharingJoke, setSharingJoke] = useState<Joke | null>(null);
   const [showCreditsModal, setShowCreditsModal] = useState(false);
   const [showMobileMenu, setShowMobileMenu] = useState(false);
   const [installPrompt, setInstallPrompt] = useState<any>(null);
@@ -583,18 +606,10 @@ function App() {
     url.searchParams.delete('tag');
     window.history.pushState({}, '', `${url.pathname}${url.search}${url.hash}`);
   };
-  const shareJoke = async (id: string) => {
-    const url = `${window.location.origin}/joke/${encodeURIComponent(id)}`;
-    const joke = visibleJokes.find((item) => item.id === id) ?? allJokes.find((item) => item.id === id);
-    const shareText = joke ? `${joke.text}\n\n${url}` : url;
-    try {
-      if (navigator.share) {
-        await navigator.share({ title: 'Шутка из Галактики юмора', text: shareText });
-      } else {
-        await navigator.clipboard.writeText(shareText);
-        showToast(joke ? 'Шутка и ссылка скопированы.' : 'Ссылка скопирована.');
-      }
-    } catch { showToast('Не получилось поделиться шуткой.'); }
+  const shareJoke = (id: string) => {
+    const joke = visibleJokes.find((item) => item.id === id);
+    if (!joke) { showToast('Не удалось загрузить шутку для отправки.'); return; }
+    setSharingJoke(joke);
   };
 
   const closeAddModal = () => { setShowAddModal(false); setEditingJoke(null); };
@@ -745,6 +760,7 @@ function App() {
       {showMobileMenu && <button className="mobile-scrim" onClick={() => setShowMobileMenu(false)} aria-label="Закрыть меню" />}
     </div>
 
+    {sharingJoke && <ShareJokeModal joke={sharingJoke} onClose={() => setSharingJoke(null)} onToast={showToast} />}
     {showOnboarding && <OnboardingModal step={onboardingStep} setStep={setOnboardingStep} onClose={finishOnboarding} />}
     {(showAddModal || editingJoke) && <AddJokeModal initialJoke={editingJoke ?? undefined} onClose={closeAddModal} onlineMode={backendAvailable} authRequired={!backendAvailable || !currentUser} onSave={(joke) => {
       if (editingJoke) {
