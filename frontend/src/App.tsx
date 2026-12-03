@@ -884,12 +884,7 @@ function HomePage(props: {
   }, [visibleCount, filteredJokes.length, serverHasMore, loadingMore, onLoadMore]);
 
   return <>
-    <section className="page-intro home-intro">
-      <div className="eyebrow"><span className="eyebrow-line" /> ИНТЕРАКТИВНАЯ КОЛЛЕКЦИЯ <span className="eyebrow-spark">✦</span></div>
-      <div className="home-title-row"><div><h1>Найдите свою <span>шутку.</span></h1><p>{SEARCH_MODE_DESCRIPTIONS[searchMode]}</p></div><button className="daily-note" onClick={() => { if (galaxyJokes.length) chooseRandomGalaxyJoke(); else if (allJokes.length) onClear(); else onAdd(); }}><span className="daily-note-icon"><Sparkles size={16} /></span><span><b>{galaxyJokes.length ? 'Есть минутка?' : allJokes.length ? 'Орбита пуста' : 'Коллекция пуста'}</b><small>{galaxyJokes.length ? 'Выбрать случайную шутку' : allJokes.length ? 'Сбросить фильтры' : 'Опубликовать первую'}</small></span><ArrowUpRight size={15} /></button></div>
-    </section>
-
-    <section className={galaxyJokes.length ? 'explore-grid' : 'explore-grid explore-grid-empty'}>
+    <section className="explore-grid">
       <div className="panel galaxy-panel">
         <div className="panel-heading galaxy-heading"><div><div className="panel-title-line"><span className="orbit-mark"><span /></span><h2>Карта юмора</h2><span className="live-pill"><span />{allJokes.length ? 'В эфире' : 'Пока пусто'}</span></div><p>Цвет показывает кластер, а соседство точек — сходство эмбеддингов.</p></div><button className="icon-button muted-icon-button" onClick={chooseRandomGalaxyJoke} disabled={!galaxyJokes.length} aria-label="Случайная шутка"><Sparkles size={16} /></button></div>
         <div className="map-collection-controls">
@@ -940,17 +935,9 @@ function HomePage(props: {
         </div>
         {searchResponse && <div className="map-search-note"><span className="map-search-pulse" />{allSearchResultIds.size} шуток подсвечены по запросу «{submittedQuery}»</div>}
       </div>
-      {selectedJoke && galaxyJokes.length > 0 ? <aside className="panel featured-panel">
-        <div className="featured-header"><div><span className="section-kicker">НА ЭТОЙ ОРБИТЕ</span><span className="featured-counter">№ {String(Number(selectedJoke.id) || 1).padStart(2, '0')}</span>{selectedJoke.isAdult && <span className="adult-badge" aria-label="Для взрослых, 18+">18+</span>}</div><button onClick={() => onShare(selectedJoke.id)} aria-label="Поделиться"><Share2 size={15} /></button></div>
-        <div className="featured-quote-mark">“</div>
-        <button className="featured-text" onClick={() => onOpen(selectedJoke.id)}>{truncateJokePreview(selectedJoke.text)}</button>
-        <div className="featured-cluster"><span style={{ background: selectedJoke.cluster.color }} />{selectedJoke.cluster.name}</div>
-        <div className="featured-triggers">{selectedJoke.triggers.slice(0, 4).map((tag) => <button key={tag} onClick={() => onTag(tag)}>#{tag}</button>)}</div>
-        <div className="featured-author"><button className="author-line" onClick={() => onProfile(selectedJoke.author.id)}><Avatar user={selectedJoke.author} size="normal" /><span><b>{selectedJoke.author.username}</b></span></button><button className="text-link" onClick={() => onOpen(selectedJoke.id)}>Подробнее <ArrowUpRight size={13} /></button></div>
-        <div className="featured-actions"><button type="button" className={`button button-secondary ${selectedJoke.liked ? 'button-liked' : ''}`} onClick={() => onLike(selectedJoke.id)} aria-label={selectedJoke.liked ? 'Убрать лайк' : 'Поставить лайк'} aria-pressed={Boolean(selectedJoke.liked)}><Heart size={15} fill={selectedJoke.liked ? 'currentColor' : 'none'} />{selectedJoke.likesCount}</button><button type="button" className="icon-button featured-copy-button" onClick={() => onCopy(selectedJoke.id)} aria-label="Скопировать текст шутки" title="Скопировать текст"><Copy size={15} /></button><button type="button" className={`icon-button ${selectedJoke.favorited ? 'favorite-on' : ''}`} onClick={() => onFavorite(selectedJoke.id)} aria-label="В избранное" aria-pressed={Boolean(selectedJoke.favorited)}><Bookmark size={16} fill={selectedJoke.favorited ? 'currentColor' : 'none'} /></button></div>
-        <div className="featured-footnote"><span className="featured-footnote-dot" />Выберите точку на карте, чтобы открыть другую шутку.</div>
-      </aside> : null}
     </section>
+
+    <h1 className="home-heading">Найди свою <span>шутку.</span></h1>
 
     <section className="search-section" aria-label="Поиск шуток">
       <form className="search-box" onSubmit={(event) => { event.preventDefault(); void runSearch(); }}>
@@ -967,6 +954,7 @@ function HomePage(props: {
           </button>)}
         </div>
       </div>
+      <p className="search-mode-caption"><span className="section-kicker">РЕЖИМ ПОИСКА</span><span aria-live="polite">{SEARCH_MODE_DESCRIPTIONS[searchMode]}</span></p>
     </section>
 
     {submittedQuery && <section className="search-results-section" aria-live="polite">
