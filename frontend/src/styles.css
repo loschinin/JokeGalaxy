@@ -929,11 +929,12 @@ a { color: inherit; text-decoration: none; }
   .app-root {
     --pwa-safe-area-top: env(safe-area-inset-top, 0px);
     --pwa-safe-area-bottom: env(safe-area-inset-bottom, 0px);
+    --pwa-header-clearance: 10px;
   }
   .topbar {
-    height: calc(65px + var(--pwa-safe-area-top));
-    flex-basis: calc(65px + var(--pwa-safe-area-top));
-    padding-top: var(--pwa-safe-area-top);
+    height: calc(65px + var(--pwa-safe-area-top) + var(--pwa-header-clearance));
+    flex-basis: calc(65px + var(--pwa-safe-area-top) + var(--pwa-header-clearance));
+    padding-top: calc(var(--pwa-safe-area-top) + var(--pwa-header-clearance));
   }
   .sidebar {
     padding-top: calc(27px + var(--pwa-safe-area-top));
@@ -946,8 +947,8 @@ a { color: inherit; text-decoration: none; }
 @media (max-width: 760px) and (display-mode: standalone),
        (max-width: 760px) and (display-mode: fullscreen) {
   .topbar {
-    height: calc(58px + var(--pwa-safe-area-top));
-    flex-basis: calc(58px + var(--pwa-safe-area-top));
+    height: calc(58px + var(--pwa-safe-area-top) + var(--pwa-header-clearance));
+    flex-basis: calc(58px + var(--pwa-safe-area-top) + var(--pwa-header-clearance));
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -958,4 +959,188 @@ a { color: inherit; text-decoration: none; }
 @media (hover: none) and (pointer: coarse) {
   input:not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
   textarea { font-size: 16px !important; }
+}
+
+/* Roomier mobile header and readable, touch-friendly controls. */
+@media (max-width: 760px) {
+  button:not(.mobile-scrim) { min-height: 44px; font-size: 13px; }
+  .button, .button-small, .feed-heading .button, .featured-actions .button,
+  .detail-actions .button, .profile-actions .button, .admin-notice .button,
+  .admin-export-button, .admin-search-form .button, .admin-pagination .button,
+  .standup-history-actions .button, .story-actions .button, .modal-footer .button,
+  .share-joke-actions .button, .speech-playback .button {
+    min-height: 46px;
+    padding-inline: 14px;
+    font-size: 13px;
+  }
+
+  .topbar-breadcrumb { font-size: 11px; letter-spacing: .5px; }
+  .breadcrumb-current { font-size: 13px; }
+  .mobile-menu-button, .featured-header > button, .icon-button, .card-share,
+  .modal-close, .modal-close-inline, .search-submit, .galaxy-fullscreen-search-submit {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    padding: 0;
+  }
+  .mobile-menu-button { display: grid; place-items: center; }
+  .topbar-actions .button-top-add { width: 44px; min-width: 44px; max-width: 44px; min-height: 44px; padding: 0; font-size: 0; }
+  .topbar-actions .balance-pill { min-width: 44px; min-height: 44px; justify-content: center; padding: 0 7px; }
+
+  .search-box { min-height: 50px; }
+  .search-box input,
+  .admin-search-form input,
+  .receipt-email-input,
+  .galaxy-fullscreen-search input { font-size: 16px; }
+  .search-submit { flex: 0 0 44px; }
+  .clear-search, .galaxy-fullscreen-search-clear, .admin-search-clear { min-width: 44px; min-height: 44px; display: grid; place-items: center; }
+  .voice-button { width: 44px; min-width: 44px; min-height: 44px; justify-content: center; padding: 0; }
+  button.mode-tab { min-height: 44px; padding: 0 5px; font-size: 12px; line-height: 1.25; text-align: center; white-space: normal; }
+  .home-title-row p, .page-intro > p, .collection-title-row p { font-size: 14px; line-height: 1.6; }
+  .popular-label { font-size: 10px; letter-spacing: .35px; }
+  button.popular-tag, button.clear-tags-button, button.all-tags-link { min-height: 44px; padding-inline: 11px; font-size: 12px; }
+  .filter-panel { min-height: 48px; padding: 4px 8px; }
+  button.filter-button { min-height: 44px; padding-inline: 10px; font-size: 12px; }
+  .sort-select { min-height: 44px; font-size: 12px; }
+  .sort-select select { max-width: 170px; min-height: 44px; font-size: 16px; }
+  .cluster-dropdown { width: min(320px, calc(100vw - 32px)); }
+  .cluster-option, .dropdown-reset { min-height: 44px; font-size: 13px; }
+  .active-filter-chip { min-height: 40px; font-size: 12px; }
+
+  .eyebrow, .section-kicker, .step-kicker { font-size: 10px; letter-spacing: .7px; }
+  .panel-heading h2, .story-panel .panel-heading h2, .matches-panel .panel-heading h2,
+  .style-panel .panel-heading h2, .feed-heading h2 { font-size: 18px; }
+  .panel-heading p, .story-panel .panel-heading p, .matches-panel .panel-heading p,
+  .style-panel .panel-heading p { font-size: 13px; line-height: 1.55; }
+  .optional-label { max-width: 135px; font-size: 9px; line-height: 1.4; white-space: normal; }
+  .featured-text { font-size: 18px; line-height: 1.65; }
+  .featured-cluster, .featured-counter { font-size: 12px; }
+  .featured-footnote { font-size: 11px; line-height: 1.5; }
+  .featured-actions { flex-wrap: wrap; }
+  .featured-triggers button { min-height: 44px; padding-inline: 10px; font-size: 12px; }
+
+  .joke-copy, .joke-card-compact .joke-copy { font-size: 16px; line-height: 1.65; }
+  .author-name, .author-line b { font-size: 12px; }
+  .author-line small, .joke-time { font-size: 11px; }
+  .joke-card-top .author-line { min-height: 44px; }
+  .cluster-badge { min-height: 44px; padding: 6px 9px; font-size: 12px; }
+  .adult-badge { font-size: 10px; }
+  .joke-tags { min-height: 44px; gap: 6px; }
+  button.tag-pill { min-height: 40px; padding: 6px 9px; font-size: 12px; }
+  .joke-card-bottom { flex-wrap: wrap; }
+  .joke-actions { gap: 7px; }
+  .icon-action { min-width: 44px; min-height: 44px; justify-content: center; font-size: 12px; }
+  .card-right-actions { flex-wrap: wrap; gap: 4px; }
+  .card-edit, .text-link { min-height: 44px; padding-inline: 7px; font-size: 12px; }
+  .feed-sentinel, .feed-end { font-size: 12px; line-height: 1.5; }
+  .feed-sentinel button { min-height: 44px; padding-inline: 12px; font-size: 12px; }
+  .empty-state h3 { font-size: 16px; }
+  .empty-state p { font-size: 13px; line-height: 1.6; }
+
+  .studio-hero-copy p { font-size: 13px; line-height: 1.55; }
+  .studio-hero-tags span { font-size: 11px; }
+  .studio-credit-card { min-width: 122px; }
+  .credit-card-top, .credit-big-number small { font-size: 11px; }
+  .credit-topup-link { min-height: 44px; font-size: 12px; }
+  .story-input-wrap textarea { min-height: 150px; padding-bottom: 62px; line-height: 1.6; }
+  .story-voice { min-height: 44px; bottom: 8px; left: 9px; padding: 0 12px; font-size: 12px; }
+  .character-count { bottom: 22px; font-size: 11px; }
+  .story-actions > span { font-size: 12px; line-height: 1.5; }
+  .candidate-row { min-height: 68px; gap: 12px; padding-block: 12px; }
+  .custom-checkbox { width: 22px; height: 22px; }
+  .candidate-copy { font-size: 14px; line-height: 1.55; }
+  .candidate-copy small, .candidate-likes { font-size: 11px; }
+  .browse-more-jokes { min-height: 44px; font-size: 12px; }
+  .selection-counter, .theme-strip, .theme-chip { font-size: 12px; }
+  .style-option { min-height: 72px; padding: 10px; }
+  .style-avatar { width: 40px; height: 40px; font-size: 11px; }
+  .style-option-copy b { font-size: 14px; }
+  .style-option-copy small, .style-description { font-size: 12px; line-height: 1.55; }
+  .style-radio { width: 20px; height: 20px; }
+  .style-radio i { width: 8px; height: 8px; }
+  .generate-cost { font-size: 11px; }
+  .generation-footnote { font-size: 11px; }
+  .output-live { font-size: 9px; letter-spacing: .5px; }
+  .output-heading h2 { font-size: 18px; }
+  .output-placeholder p { font-size: 13px; line-height: 1.6; }
+  .monologue-output, .monologue-editor, .standup-history-editor { font-size: 16px; line-height: 1.7; }
+  .output-edit-actions > span, .output-edit-note { font-size: 11px; }
+  .output-heading-actions .button { min-height: 44px; padding-inline: 11px; }
+  .speech-playback .button { min-height: 44px; padding-inline: 11px; }
+
+  .profile-heading-copy > p, .profile-joined, .profile-owner-pill, .profile-stats span,
+  .standup-history-header time, .standup-history-kind, .standup-history-label,
+  .standup-history-draft-note, .standup-history-error { font-size: 12px; }
+  .profile-name-row h1 { font-size: 22px; }
+  .profile-actions .profile-login-link { min-height: 44px; font-size: 12px; }
+  .profile-stats b { font-size: 16px; }
+  .profile-tabs button { min-height: 48px; font-size: 13px; }
+  .profile-tabs button span { font-size: 11px; }
+  .standup-history-section > p { font-size: 15px; line-height: 1.65; }
+  .standup-history-actions { justify-content: flex-start; }
+
+  .detail-kicker, .detail-date, .detail-cluster-card b { font-size: 12px; }
+  .detail-kicker > span:nth-last-child(1) { font-size: 10px; }
+  .detail-main h1 { font-size: 26px; line-height: 1.4; }
+  .detail-tags button { min-height: 44px; padding-inline: 10px; font-size: 12px; }
+  .detail-cluster-card p, .detail-side > p { font-size: 12px; }
+  .detail-side > b { font-size: 16px; }
+  .detail-side-stats { font-size: 11px; }
+
+  .admin-notice b { font-size: 14px; }
+  .admin-notice span, .import-panel > p, .csv-dropzone small,
+  .queue-empty small, .admin-section-actions > span { font-size: 12px; line-height: 1.5; }
+  .import-panel h2, .admin-queue h2, .admin-section-heading h2 { font-size: 18px; }
+  .csv-dropzone b { font-size: 13px; }
+  .import-meta, .import-result, .admin-quick-stats span { font-size: 11px; }
+  .admin-search-form { min-height: 52px; }
+  .admin-joke-row { min-height: 68px; }
+  .admin-joke-copy b { font-size: 13px; line-height: 1.5; }
+  .admin-joke-copy small, .payment-row small { font-size: 11px; }
+  .admin-row-action { min-height: 44px; padding-inline: 10px; font-size: 12px; }
+  .admin-row-delete { width: 44px; height: 44px; }
+  .payment-row { min-height: 48px; font-size: 12px; }
+  .admin-payment-message { font-size: 12px; line-height: 1.5; }
+
+  .profile-tabs, .detail-actions { gap: 8px; }
+  .app-footer, .app-footer a, .app-footer button { font-size: 12px; line-height: 1.5; }
+  .galaxy-legend { min-height: 48px; }
+  .legend-label, .galaxy-instructions, .galaxy-stat { font-size: 10px; }
+  button.legend-item, button.legend-reset, button.galaxy-fullscreen-cluster,
+  button.galaxy-fullscreen-cluster-reset { min-height: 44px; padding-inline: 10px; font-size: 12px; }
+  .map-search-note, .map-collection-status, .galaxy-hover-card { font-size: 12px; line-height: 1.5; }
+  .galaxy-selected-cluster-label { font-size: 10px; }
+  .galaxy-selected-cluster-name { font-size: 13px; }
+  .galaxy-selected-text { font-size: 14px; line-height: 1.55; }
+
+  .modal-close, .modal-close-inline { width: 44px; min-width: 44px; height: 44px; }
+  .modal-header h2 { font-size: 20px; }
+  .modal-intro, .field-label, .auth-required-note { font-size: 13px; line-height: 1.55; }
+  .textarea-foot, .ai-analyze-link { font-size: 12px; }
+  .select-wrap { height: 48px; }
+  .select-wrap select { font-size: 16px; }
+  .cluster-description { font-size: 12px; line-height: 1.5; }
+  .adult-flag-option input { width: 20px; height: 20px; }
+  .adult-flag-option b { font-size: 13px; }
+  .adult-flag-option small { font-size: 12px; line-height: 1.5; }
+  .modal-footer > span { font-size: 11px; line-height: 1.5; }
+  .package-option { min-height: 76px; }
+  .package-copy b { font-size: 15px; }
+  .package-copy b small, .package-copy > span { font-size: 12px; }
+  .payment-secure, .purchase-legal-note, .bonus-note { font-size: 11px; line-height: 1.55; }
+  .toast { font-size: 13px; line-height: 1.5; }
+}
+
+@media (max-width: 480px) {
+  .topbar { padding-left: 10px; padding-right: 10px; }
+  .content-wrap { padding-left: 13px; padding-right: 13px; }
+  .mode-switch { gap: 2px; }
+  button.mode-tab { min-width: 0; padding-inline: 3px; font-size: 11px; }
+  .joke-card-bottom { align-items: flex-start; }
+  .card-right-actions { margin-left: auto; }
+  .studio-credit-card { width: 105px; min-width: 105px; flex-basis: 105px; }
+  .profile-tabs { gap: 5px; }
+  .profile-tabs button { padding-inline: 5px; }
+  .modal-backdrop { padding: 10px; }
+  .add-modal, .credits-modal, .share-joke-modal { padding: 18px 15px; }
 }
