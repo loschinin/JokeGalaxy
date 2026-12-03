@@ -103,7 +103,7 @@ func (s *Server) handleAdminUpdateJoke(w http.ResponseWriter, r *http.Request) {
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Не удалось проверить точное совпадение текста."})
 				return
 			} else if exists {
-				writeJSON(w, http.StatusConflict, map[string]string{"error": "Шутка с точно таким текстом уже есть. Похожие, но отличающиеся тексты можно сохранять."})
+				writeJSON(w, http.StatusConflict, map[string]string{"error": "Точная копия уже есть. Похожие публикации разрешены."})
 				return
 			}
 		}

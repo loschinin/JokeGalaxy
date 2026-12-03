@@ -219,7 +219,7 @@ func (s *Server) handleCreateJoke(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Не удалось проверить точное совпадение текста."})
 		return
 	} else if exists {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "Шутка с точно таким текстом уже есть. Похожие, но отличающиеся тексты можно публиковать."})
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "Точная копия уже есть. Похожие публикации разрешены."})
 		return
 	}
 	if len(input.Triggers) == 0 { analysis := s.analyze(r.Context(), input.Text); input.Triggers = analysis.Triggers; if input.Cluster == "" { input.Cluster = analysis.Cluster } }

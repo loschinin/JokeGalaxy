@@ -112,7 +112,7 @@ export function Galaxy({
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.7));
     renderer.setClearColor(0x000000, 0);
     renderer.domElement.className = 'galaxy-canvas';
-    renderer.domElement.setAttribute('aria-label', 'Интерактивная трёхмерная карта шуток. Перетаскивайте, чтобы вращать; нажмите на точку, чтобы открыть шутку.');
+    renderer.domElement.setAttribute('aria-label', 'Трёхмерная карта шуток. Перетаскивайте для вращения, нажмите на точку, чтобы открыть публикацию.');
     renderer.domElement.setAttribute('role', 'img');
     mount.appendChild(renderer.domElement);
 
