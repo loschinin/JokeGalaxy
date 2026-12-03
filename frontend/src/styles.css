@@ -1017,16 +1017,55 @@ a { color: inherit; text-decoration: none; }
   .featured-cluster, .featured-counter { font-size: 12px; }
   .featured-footnote { font-size: 11px; line-height: 1.5; }
   .featured-actions { flex-wrap: wrap; }
-  .featured-triggers button { min-height: 44px; padding-inline: 10px; font-size: 12px; }
+  .featured-triggers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .featured-triggers button {
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    padding: 7px 10px;
+    font-size: 12px;
+    line-height: 1.35;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 
   .joke-copy, .joke-card-compact .joke-copy { font-size: 16px; line-height: 1.65; }
   .author-name, .author-line b { font-size: 12px; }
   .author-line small, .joke-time { font-size: 11px; }
   .joke-card-top .author-line { min-height: 44px; }
-  .cluster-badge { min-height: 44px; padding: 6px 9px; font-size: 12px; }
+  .cluster-badge {
+    min-width: 0;
+    min-height: 44px;
+    padding: 6px 9px;
+    font-size: 12px;
+    line-height: 1.35;
+    text-align: left;
+    white-space: normal;
+    text-overflow: clip;
+    overflow-wrap: anywhere;
+  }
   .adult-badge { font-size: 10px; }
-  .joke-tags { min-height: 44px; gap: 6px; }
-  button.tag-pill { min-height: 40px; padding: 6px 9px; font-size: 12px; }
+  .joke-tags {
+    min-height: 44px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+    gap: 6px;
+  }
+  button.tag-pill {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    min-height: 44px;
+    padding: 7px 9px;
+    font-size: 12px;
+    line-height: 1.35;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .joke-tags > :last-child:nth-child(odd) { grid-column: 1 / -1; }
   .joke-card-bottom { flex-wrap: wrap; }
   .joke-actions { gap: 7px; }
   .icon-action { min-width: 44px; min-height: 44px; justify-content: center; font-size: 12px; }
@@ -1082,7 +1121,7 @@ a { color: inherit; text-decoration: none; }
   .detail-kicker, .detail-date, .detail-cluster-card b { font-size: 12px; }
   .detail-kicker > span:nth-last-child(1) { font-size: 10px; }
   .detail-main h1 { font-size: 26px; line-height: 1.4; }
-  .detail-tags button { min-height: 44px; padding-inline: 10px; font-size: 12px; }
+  .detail-tags button { min-width: 0; max-width: 100%; min-height: 44px; padding-inline: 10px; font-size: 12px; line-height: 1.35; text-align: left; white-space: normal; overflow-wrap: anywhere; }
   .detail-cluster-card p, .detail-side > p { font-size: 12px; }
   .detail-side > b { font-size: 16px; }
   .detail-side-stats { font-size: 11px; }

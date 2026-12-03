@@ -74,7 +74,6 @@ function Toast({ message, onClose }: { message: string; onClose: () => void }) {
 function ShareJokeModal({ joke, onClose, onToast }: { joke: Joke; onClose: () => void; onToast: (message: string) => void }) {
   const url = `${window.location.origin}/joke/${encodeURIComponent(joke.id)}`;
   const telegramURL = `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(joke.text)}`;
-  const fullText = `${joke.text}\n\n${url}`;
   const copy = async (text: string, message: string) => {
     try {
       await copyTextToClipboard(text);
@@ -84,11 +83,29 @@ function ShareJokeModal({ joke, onClose, onToast }: { joke: Joke; onClose: () =>
       onToast('Не удалось скопировать текст. Проверьте разрешение браузера на буфер обмена.');
     }
   };
+  const shareWithOtherMessenger = async () => {
+    if (typeof navigator.share !== 'function') {
+      await copy(joke.text, 'Меню отправки недоступно. Текст скопирован — вставьте его в мессенджер.');
+      return;
+    }
+    try {
+      await navigator.share({ title: 'Шутка из Галактики юмора', text: joke.text, url });
+      onClose();
+    } catch (error) {
+      if (error instanceof Error && error.name === 'AbortError') return;
+      onToast('Не удалось открыть меню отправки. Попробуйте другой способ.');
+    }
+  };
 
   return <ModalFrame onClose={onClose} className="share-joke-modal">
-    <div className="modal-header"><span className="modal-orbit-icon"><Share2 size={17} /></span><div><span className="section-kicker">ПЕРЕДАТЬ ШУТКУ ЦЕЛИКОМ</span><h2>Поделиться</h2></div><button className="modal-close-inline" onClick={onClose} aria-label="Закрыть"><X size={17} /></button></div>
-    <p className="modal-intro">Выберите способ: Telegram откроет сообщение с текстом и ссылкой, а для MAX и других приложений скопируйте их вместе одним сообщением.</p>
-    <div className="share-joke-actions"><a className="button button-primary" href={telegramURL} target="_blank" rel="noreferrer" onClick={onClose}><Send size={15} />Отправить в Telegram<ArrowRight size={14} /></a><button className="button button-secondary" onClick={() => void copy(fullText, 'Полный текст шутки и ссылка скопированы. Вставьте их в MAX или другое приложение.')}><Copy size={15} />Скопировать текст и ссылку</button><button className="button button-ghost" onClick={() => void copy(url, 'Ссылка на шутку скопирована.')}><Share2 size={15} />Скопировать только ссылку</button></div>
+    <div className="modal-header"><span className="modal-orbit-icon"><Share2 size={17} /></span><div><span className="section-kicker">ПЕРЕДАТЬ ШУТКУ</span><h2>Поделиться</h2></div><button className="modal-close-inline" onClick={onClose} aria-label="Закрыть"><X size={17} /></button></div>
+    <p className="modal-intro">Telegram и системное меню отправят текст шутки со ссылкой. Можно скопировать отдельно текст или ссылку.</p>
+    <div className="share-joke-actions">
+      <a className="button button-primary" href={telegramURL} target="_blank" rel="noreferrer" onClick={onClose}><Send size={15} />Отправить в Telegram<ArrowRight size={14} /></a>
+      <button type="button" className="button button-secondary" onClick={() => void shareWithOtherMessenger()}><Share2 size={15} />Отправить в другой мессенджер<ArrowRight size={14} /></button>
+      <button type="button" className="button button-secondary" onClick={() => void copy(joke.text, 'Текст шутки скопирован.')}><Copy size={15} />Скопировать текст</button>
+      <button type="button" className="button button-ghost" onClick={() => void copy(url, 'Ссылка на шутку скопирована.')}><Copy size={15} />Скопировать только ссылку</button>
+    </div>
   </ModalFrame>;
 }
 
@@ -122,14 +139,14 @@ function JokeCard({
     </div>
     <div className="joke-card-bottom">
       <div className="joke-actions">
-        <button className={`icon-action like-action ${joke.liked ? 'is-active' : ''}`} onClick={() => onLike(joke.id)} aria-label={joke.liked ? 'Убрать лайк' : 'Поставить лайк'}>
+        <button type="button" className={`icon-action like-action ${joke.liked ? 'is-active' : ''}`} onClick={() => onLike(joke.id)} aria-label={joke.liked ? 'Убрать лайк' : 'Поставить лайк'} aria-pressed={Boolean(joke.liked)}>
           <Heart size={16} fill={joke.liked ? 'currentColor' : 'none'} /><span>{joke.likesCount}</span>
         </button>
-        <button className={`icon-action ${joke.favorited ? 'is-active save-action' : ''}`} onClick={() => onFavorite(joke.id)} aria-label={joke.favorited ? 'Убрать из избранного' : 'В избранное'}>
+        <button type="button" className={`icon-action ${joke.favorited ? 'is-active save-action' : ''}`} onClick={() => onFavorite(joke.id)} aria-label={joke.favorited ? 'Убрать из избранного' : 'В избранное'} aria-pressed={Boolean(joke.favorited)}>
           <Bookmark size={15} fill={joke.favorited ? 'currentColor' : 'none'} /><span>{joke.favoritesCount}</span>
         </button>
       </div>
-      <div className="card-right-actions"><button className="card-share" onClick={() => onCopy(joke.id)} aria-label="Скопировать текст шутки и ссылку" title="Скопировать текст и ссылку"><Copy size={14} /></button><button className="card-share" onClick={() => onShare(joke.id)} aria-label="Поделиться" title="Поделиться"><Share2 size={14} /></button>{onEdit && <button className="card-edit" onClick={() => onEdit(joke)}>Изменить</button>}<button className="text-link joke-detail-link" onClick={() => onOpen(joke.id)}>Открыть <ArrowUpRight size={14} /></button></div>
+      <div className="card-right-actions"><button type="button" className="card-share" onClick={() => onCopy(joke.id)} aria-label="Скопировать текст шутки" title="Скопировать текст"><Copy size={14} /></button><button type="button" className="card-share" onClick={() => onShare(joke.id)} aria-label="Поделиться" title="Поделиться"><Share2 size={14} /></button>{onEdit && <button type="button" className="card-edit" onClick={() => onEdit(joke)}>Изменить</button>}<button type="button" className="text-link joke-detail-link" onClick={() => onOpen(joke.id)}>Открыть <ArrowUpRight size={14} /></button></div>
     </div>
   </article>;
 }
@@ -628,10 +645,9 @@ function App() {
   const copyJoke = async (id: string) => {
     const joke = allJokes.find((item) => item.id === id);
     if (!joke) { showToast('Не удалось загрузить шутку для копирования.'); return; }
-    const url = `${window.location.origin}/joke/${encodeURIComponent(joke.id)}`;
     try {
-      await copyTextToClipboard(`${joke.text}\n\n${url}`);
-      showToast('Текст шутки и ссылка скопированы.');
+      await copyTextToClipboard(joke.text);
+      showToast('Текст шутки скопирован.');
     } catch {
       showToast('Не удалось скопировать текст. Проверьте разрешение браузера на буфер обмена.');
     }
@@ -686,9 +702,13 @@ function App() {
     return () => controller.abort();
   }, [page, detailId, backendAvailable, detailJokeLoaded]);
   useEffect(() => {
-    if (selectedJoke && !allJokes.some((joke) => joke.id === selectedJoke.id)) {
-      setSelectedJoke(allJokes[0] ?? null);
+    if (!selectedJoke) return;
+    const currentSelection = allJokes.find((joke) => joke.id === selectedJoke.id);
+    if (currentSelection) {
+      if (currentSelection !== selectedJoke) setSelectedJoke(currentSelection);
+      return;
     }
+    setSelectedJoke(allJokes[0] ?? null);
   }, [allJokes, selectedJoke]);
   const similarJokes = detailJoke ? visibleJokes.filter((item) => item.id !== detailJoke.id)
     .map((item) => ({ item, score: item.triggers.filter((tag) => detailJoke.triggers.includes(tag)).length + (item.cluster.slug === detailJoke.cluster.slug ? 1 : 0) }))
@@ -974,7 +994,7 @@ function HomePage(props: {
         <div className="featured-cluster"><span style={{ background: selectedJoke.cluster.color }} />{selectedJoke.cluster.name}</div>
         <div className="featured-triggers">{selectedJoke.triggers.slice(0, 4).map((tag) => <button key={tag} onClick={() => onTag(tag)}>#{tag}</button>)}</div>
         <div className="featured-author"><button className="author-line" onClick={() => onProfile(selectedJoke.author.id)}><Avatar user={selectedJoke.author} size="normal" /><span><b>{selectedJoke.author.username}</b><small>Автор шутки</small></span></button><button className="text-link" onClick={() => onOpen(selectedJoke.id)}>Профиль шутки <ArrowUpRight size={13} /></button></div>
-        <div className="featured-actions"><button className={`button button-secondary ${selectedJoke.liked ? 'button-liked' : ''}`} onClick={() => onLike(selectedJoke.id)}><Heart size={15} fill={selectedJoke.liked ? 'currentColor' : 'none'} />{selectedJoke.likesCount} нравится</button><button className="icon-button featured-copy-button" onClick={() => onCopy(selectedJoke.id)} aria-label="Скопировать текст шутки и ссылку" title="Скопировать текст и ссылку"><Copy size={15} /></button><button className={`icon-button ${selectedJoke.favorited ? 'favorite-on' : ''}`} onClick={() => onFavorite(selectedJoke.id)} aria-label="В избранное"><Bookmark size={16} fill={selectedJoke.favorited ? 'currentColor' : 'none'} /></button></div>
+        <div className="featured-actions"><button type="button" className={`button button-secondary ${selectedJoke.liked ? 'button-liked' : ''}`} onClick={() => onLike(selectedJoke.id)} aria-label={selectedJoke.liked ? 'Убрать лайк' : 'Поставить лайк'} aria-pressed={Boolean(selectedJoke.liked)}><Heart size={15} fill={selectedJoke.liked ? 'currentColor' : 'none'} />{selectedJoke.likesCount} нравится</button><button type="button" className="icon-button featured-copy-button" onClick={() => onCopy(selectedJoke.id)} aria-label="Скопировать текст шутки" title="Скопировать текст"><Copy size={15} /></button><button type="button" className={`icon-button ${selectedJoke.favorited ? 'favorite-on' : ''}`} onClick={() => onFavorite(selectedJoke.id)} aria-label="В избранное" aria-pressed={Boolean(selectedJoke.favorited)}><Bookmark size={16} fill={selectedJoke.favorited ? 'currentColor' : 'none'} /></button></div>
         <div className="featured-footnote"><span className="featured-footnote-dot" />Нажмите на точку в карте, чтобы открыть другую шутку</div>
       </aside> : <aside className="panel featured-panel featured-empty"><EmptyState title="Пока нет публикаций" text="Первая шутка появится здесь после публикации." button="Добавить шутку" onClick={onAdd} /></aside>}
     </section>
@@ -1358,7 +1378,7 @@ function DetailPage({ joke, similar, onLike, onFavorite, onTag, onProfile, onOpe
   joke: Joke; similar: Joke[]; onLike: (id: string) => void; onFavorite: (id: string) => void; onTag: (tag: string) => void;
   onProfile: (id: string) => void; onOpen: (id: string) => void; onShare: (id: string) => void; onCopy: (id: string) => void; onBack: () => void; onEdit?: (joke: Joke) => void;
 }) {
-  return <article className="detail-page"><button className="back-link" onClick={onBack}><ArrowRight size={14} className="back-arrow" />Назад к галактике</button><div className="detail-layout"><div className="detail-main"><div className="detail-kicker"><span className="cluster-dot" style={{ background: joke.cluster.color }} />{joke.cluster.name}{joke.isAdult && <span className="adult-badge" aria-label="Для взрослых, 18+">18+</span>}<span>·</span><span>ШУТКА № {joke.id}</span></div><h1>{joke.text.replace(/\n/g, ' ')}</h1><div className="detail-byline"><button className="author-line" onClick={() => onProfile(joke.author.id)}><Avatar user={joke.author} size="normal" /><span><b>{joke.author.username}</b><small>Автор этой шутки</small></span></button><span className="detail-date"><Clock3 size={13} />{new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(joke.createdAt))}</span></div><div className="detail-actions"><button className={`button button-secondary ${joke.liked ? 'button-liked' : ''}`} onClick={() => onLike(joke.id)}><Heart size={16} fill={joke.liked ? 'currentColor' : 'none'} />Нравится · {joke.likesCount}</button><button className={`button button-secondary ${joke.favorited ? 'button-liked' : ''}`} onClick={() => onFavorite(joke.id)}><Bookmark size={15} fill={joke.favorited ? 'currentColor' : 'none'} />В избранное</button><button className="button button-ghost" onClick={() => onShare(joke.id)}><Share2 size={15} />Поделиться</button><button className="button button-ghost" onClick={() => onCopy(joke.id)}><Copy size={15} />Скопировать</button>{onEdit && <button className="button button-ghost" onClick={() => onEdit(joke)}>Изменить</button>}</div><div className="detail-tags-block"><span className="section-kicker">СМЫСЛОВЫЕ ТРИГГЕРЫ</span><div className="detail-tags">{joke.triggers.map((tag) => <button key={tag} onClick={() => onTag(tag)}>#{tag}<ArrowUpRight size={11} /></button>)}</div></div><div className="detail-cluster-card"><span className="cluster-dot" style={{ background: joke.cluster.color }} /><div><b>Кластер «{joke.cluster.name}»</b><p>{joke.cluster.description}</p></div><button onClick={() => onTag(`cluster:${joke.cluster.slug}`)} aria-label="Открыть кластер"><ArrowUpRight size={15} /></button></div></div><aside className="detail-side"><span className="detail-side-orbit"><span /></span><span className="detail-side-kicker">НЕБО БЕЗ КОНЦА</span><b>У каждой шутки есть своя орбита.</b><p>Переходите по смысловым тегам и открывайте соседние темы.</p><div className="detail-side-stats"><span><Heart size={14} />{joke.likesCount} оценок</span><span><Bookmark size={14} />{joke.favoritesCount} сохранений</span></div></aside></div><section className="similar-section"><div className="feed-heading"><div><span className="section-kicker">СХОЖАЯ ОРБИТА</span><h2>Похожие шутки <span className="feed-count">{similar.length}</span></h2></div><span className="similar-note"><Compass size={14} />по теме и настроению</span></div>{similar.length ? <div className="feed-grid">{similar.map((item) => <JokeCard key={item.id} joke={item} compact onLike={onLike} onFavorite={onFavorite} onTag={onTag} onProfile={onProfile} onOpen={onOpen} onShare={onShare} onCopy={onCopy} />)}</div> : <EmptyState title="Похожие шутки появятся скоро" text="Загляните в другие кластеры, пока эта орбита наполняется." />}</section></article>;
+  return <article className="detail-page"><button className="back-link" onClick={onBack}><ArrowRight size={14} className="back-arrow" />Назад к галактике</button><div className="detail-layout"><div className="detail-main"><div className="detail-kicker"><span className="cluster-dot" style={{ background: joke.cluster.color }} />{joke.cluster.name}{joke.isAdult && <span className="adult-badge" aria-label="Для взрослых, 18+">18+</span>}<span>·</span><span>ШУТКА № {joke.id}</span></div><h1>{joke.text.replace(/\n/g, ' ')}</h1><div className="detail-byline"><button className="author-line" onClick={() => onProfile(joke.author.id)}><Avatar user={joke.author} size="normal" /><span><b>{joke.author.username}</b><small>Автор этой шутки</small></span></button><span className="detail-date"><Clock3 size={13} />{new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(joke.createdAt))}</span></div><div className="detail-actions"><button className={`button button-secondary ${joke.liked ? 'button-liked' : ''}`} onClick={() => onLike(joke.id)}><Heart size={16} fill={joke.liked ? 'currentColor' : 'none'} />Нравится · {joke.likesCount}</button><button className={`button button-secondary ${joke.favorited ? 'button-liked' : ''}`} onClick={() => onFavorite(joke.id)}><Bookmark size={15} fill={joke.favorited ? 'currentColor' : 'none'} />В избранное</button><button className="button button-ghost" onClick={() => onShare(joke.id)}><Share2 size={15} />Поделиться</button><button type="button" className="button button-ghost" onClick={() => onCopy(joke.id)}><Copy size={15} />Скопировать текст</button>{onEdit && <button className="button button-ghost" onClick={() => onEdit(joke)}>Изменить</button>}</div><div className="detail-tags-block"><span className="section-kicker">СМЫСЛОВЫЕ ТРИГГЕРЫ</span><div className="detail-tags">{joke.triggers.map((tag) => <button key={tag} onClick={() => onTag(tag)}>#{tag}<ArrowUpRight size={11} /></button>)}</div></div><div className="detail-cluster-card"><span className="cluster-dot" style={{ background: joke.cluster.color }} /><div><b>Кластер «{joke.cluster.name}»</b><p>{joke.cluster.description}</p></div><button onClick={() => onTag(`cluster:${joke.cluster.slug}`)} aria-label="Открыть кластер"><ArrowUpRight size={15} /></button></div></div><aside className="detail-side"><span className="detail-side-orbit"><span /></span><span className="detail-side-kicker">НЕБО БЕЗ КОНЦА</span><b>У каждой шутки есть своя орбита.</b><p>Переходите по смысловым тегам и открывайте соседние темы.</p><div className="detail-side-stats"><span><Heart size={14} />{joke.likesCount} оценок</span><span><Bookmark size={14} />{joke.favoritesCount} сохранений</span></div></aside></div><section className="similar-section"><div className="feed-heading"><div><span className="section-kicker">СХОЖАЯ ОРБИТА</span><h2>Похожие шутки <span className="feed-count">{similar.length}</span></h2></div><span className="similar-note"><Compass size={14} />по теме и настроению</span></div>{similar.length ? <div className="feed-grid">{similar.map((item) => <JokeCard key={item.id} joke={item} compact onLike={onLike} onFavorite={onFavorite} onTag={onTag} onProfile={onProfile} onOpen={onOpen} onShare={onShare} onCopy={onCopy} />)}</div> : <EmptyState title="Похожие шутки появятся скоро" text="Загляните в другие кластеры, пока эта орбита наполняется." />}</section></article>;
 }
 
 function AdminConsole({ jokes, setJokes, onlineMode, showToast, onRefreshTriggers }: { jokes: Joke[]; setJokes: React.Dispatch<React.SetStateAction<Joke[]>>; onlineMode: boolean; showToast: (message: string) => void; onRefreshTriggers: () => Promise<void> }) {
