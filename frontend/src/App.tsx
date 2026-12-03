@@ -690,6 +690,11 @@ function App() {
   const detailJoke = visibleJokes.find((joke) => joke.id === detailId) ?? null;
   const detailJokeLoaded = detailJoke !== null;
   useEffect(() => {
+    if (page !== 'detail') return;
+    const frame = window.requestAnimationFrame(() => window.scrollTo({ top: 0, left: 0, behavior: 'instant' }));
+    return () => window.cancelAnimationFrame(frame);
+  }, [page, detailId]);
+  useEffect(() => {
     if (page !== 'detail' || !detailId || !backendAvailable || detailJokeLoaded) return;
     const controller = new AbortController();
     fetch(`/api/jokes/${encodeURIComponent(detailId)}`, { signal: controller.signal })
@@ -741,7 +746,7 @@ function App() {
             const Icon = item.icon;
             const active = (item.id === 'home' && page === 'home') || page === item.id;
             return <button className={`nav-item ${active ? 'nav-item-active' : ''}`} key={item.id} onClick={() => navigate(item.path)}>
-              <Icon size={18} strokeWidth={1.8} /><span>{item.label}</span>{item.id === 'standup' && <span className="nav-spark">{credits}</span>}
+              <Icon size={18} strokeWidth={1.8} /><span>{item.label}</span>
             </button>;
           })}
         </nav>
@@ -754,7 +759,6 @@ function App() {
           }}><span className="cluster-dot" style={{ background: cluster.color }} />{cluster.name}</button>)}
         </div>
         <div className="sidebar-bottom">
-          {currentUser && <div className="credit-mini"><span className="credit-icon"><Zap size={15} fill="currentColor" /></span><div><strong>{credits} генераций</strong><small>на вашем балансе</small></div><button onClick={() => setShowCreditsModal(true)} aria-label="Пополнить баланс"><Plus size={15} /></button></div>}
           <button className="install-cta" onClick={handleInstall}><span className="install-star"><Sparkles size={14} /></span><span><b>С собой в телефоне</b><small>Установить приложение</small></span><ArrowUpRight size={15} /></button>
           {currentUser ? <button className="profile-mini" onClick={() => navigate('/user/me')}><Avatar user={currentUser} size="small" /><span><b>{currentUser.username}</b><small>Ваш профиль</small></span><ChevronRight size={14} /></button> : <button className="profile-mini" onClick={() => backendAvailable ? window.location.assign('/auth/yandex/login') : showToast('Вход станет доступен после подключения сервера.')}><span className="avatar avatar-small account-action-icon"><UserRound size={15} /></span><span><b>{backendAvailable ? 'Войти через Яндекс' : 'Нет подключения к серверу'}</b><small>Профиль появится после входа</small></span><ChevronRight size={14} /></button>}
           {currentUser?.role === 'admin' && <a className="admin-subtle-link" href="/admin" onClick={(event) => { event.preventDefault(); navigate('/admin'); }}><Shield size={13} /> Панель редакции</a>}
