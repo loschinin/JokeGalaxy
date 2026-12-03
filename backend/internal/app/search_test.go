@@ -32,7 +32,7 @@ func saunaJoke() Joke {
 		ID:               "1364",
 		Text:             "Полина пошла с тремя мужиками в баню и вообще не парилась.",
 		Triggers:         []string{"париться", "баня", "парилка"},
-		Cluster:          Cluster{ID: 1, Name: "Каламбуры и игра слов", Slug: "puns"},
+		Cluster:          Cluster{ID: 1, Name: "Каламбуры", Slug: "puns"},
 		Author:           Author{ID: "1", Username: "Автор"},
 		EmbeddingVersion: embeddingTextVersion,
 	}
@@ -145,14 +145,14 @@ func TestAdminJokeSearchMatchesEveryQueryWord(t *testing.T) {
 }
 
 func TestEmbeddingTextIncludesClusterNameAndSlug(t *testing.T) {
-	cluster := Cluster{Name: "IT и программисты", Slug: "it"}
+	cluster := Cluster{Name: "Здоровье", Slug: "medicine"}
 	document := embeddingText("Шутка о коде", []string{"код"}, cluster)
-	for _, part := range []string{"Кластер: IT и программисты", "(it)", "Темы: код", "Шутка о коде"} {
+	for _, part := range []string{"Кластер: Здоровье", "(medicine)", "Темы: код", "Шутка о коде"} {
 		if !strings.Contains(document, part) {
 			t.Errorf("embedding text %q does not contain cluster-aware part %q", document, part)
 		}
 	}
-	other := embeddingText("Шутка о коде", []string{"код"}, Cluster{Name: "Каламбуры и игра слов", Slug: "puns"})
+	other := embeddingText("Шутка о коде", []string{"код"}, Cluster{Name: "Каламбуры", Slug: "puns"})
 	if document == other {
 		t.Fatal("embedding text did not change when the cluster changed")
 	}
@@ -258,7 +258,7 @@ func TestBackfillRecomputesPCAAfterAllStaleVectorsAreReindexed(t *testing.T) {
 		server.cacheJoke(Joke{
 			ID:               id,
 			Text:             "Старая шутка " + id,
-			Cluster:          Cluster{ID: 1, Name: "Каламбуры и игра слов", Slug: "puns"},
+			Cluster:          Cluster{ID: 1, Name: "Каламбуры", Slug: "puns"},
 			EmbeddingVersion: embeddingTextVersion - 1,
 		})
 	}
@@ -320,7 +320,7 @@ func TestMissingLegacyEmbeddingIsBackfilled(t *testing.T) {
 
 	server.reindexMissingEmbeddings()
 
-	if !strings.Contains(embeddedDocument, "Кластер: Каламбуры и игра слов") {
+	if !strings.Contains(embeddedDocument, "Кластер: Каламбуры") {
 		t.Fatalf("backfill embedding document = %q, want the joke's cluster included", embeddedDocument)
 	}
 	if !server.hasSemanticVector(1364) {

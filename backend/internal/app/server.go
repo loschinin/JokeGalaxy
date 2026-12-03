@@ -398,15 +398,15 @@ func sameStrings(left, right []string) bool {
 
 func (s *Server) initializeClusters() {
 	clusters := []Cluster{
-		{ID: 1, Name: "Каламбуры и игра слов", Slug: "puns", Color: "#FFD700", Description: "Омофоны, двусмысленности, искажённые слова, абсурдные факты."},
-		{ID: 2, Name: "IT и программисты", Slug: "it", Color: "#00E5FF", Description: "Разработка, баги, костыли, собеседования, админы, нейросети."},
-		{ID: 3, Name: "Отношения, семья и секс", Slug: "relationships", Color: "#FF4081", Description: "Муж и жена, свидания, тёща, любовники, 18+, флирт."},
-		{ID: 4, Name: "Врачи и здоровье", Slug: "medicine", Color: "#00E676", Description: "Больница, психиатры, стоматологи, диеты, вредные привычки, аптека."},
-		{ID: 5, Name: "Работа, деньги и офис", Slug: "work-money", Color: "#FF9100", Description: "Начальники, зарплата, бедность, кредиты, коллеги, бизнес."},
-		{ID: 6, Name: "Политика, общество и законы", Slug: "politics", Color: "#FF5252", Description: "Чиновники, налоги, выборы, ЖКХ, дороги, новости, менталитет."},
-		{ID: 7, Name: "Школа, студенты и армия", Slug: "study-army", Color: "#7C4DFF", Description: "Вовочка, учителя, экзамены, ЕГЭ, военкомат, прапорщики."},
-		{ID: 8, Name: "Кино, герои и фольклор", Slug: "heroes", Color: "#448AFF", Description: "Штирлиц, Ржевский, сказки, животные, книги, поп-культура."},
-		{ID: 9, Name: "Черный юмор и философия", Slug: "dark-philosophy", Color: "#B0BEC5", Description: "Сарказм, цинизм, старость, похороны, экзистенциальная ирония."},
+		{ID: 1, Name: "Каламбуры", Slug: "puns", Color: "#FFD700", Description: "Омофоны, двусмысленности, искажённые слова, абсурдные факты."},
+		{ID: 2, Name: "IT", Slug: "it", Color: "#00E5FF", Description: "Разработка, баги, костыли, собеседования, админы, нейросети."},
+		{ID: 3, Name: "Отношения", Slug: "relationships", Color: "#FF4081", Description: "Муж и жена, свидания, тёща, любовники, 18+, флирт."},
+		{ID: 4, Name: "Здоровье", Slug: "medicine", Color: "#00E676", Description: "Больница, психиатры, стоматологи, диеты, вредные привычки, аптека."},
+		{ID: 5, Name: "Работа", Slug: "work-money", Color: "#FF9100", Description: "Начальники, зарплата, бедность, кредиты, коллеги, бизнес."},
+		{ID: 6, Name: "Общество", Slug: "politics", Color: "#FF5252", Description: "Чиновники, налоги, выборы, ЖКХ, дороги, новости, менталитет."},
+		{ID: 7, Name: "Образование и армия", Slug: "study-army", Color: "#7C4DFF", Description: "Вовочка, учителя, экзамены, ЕГЭ, военкомат, прапорщики."},
+		{ID: 8, Name: "Культура", Slug: "heroes", Color: "#448AFF", Description: "Штирлиц, Ржевский, сказки, животные, книги, поп-культура."},
+		{ID: 9, Name: "Философия", Slug: "dark-philosophy", Color: "#B0BEC5", Description: "Сарказм, цинизм, старость, похороны, экзистенциальная ирония."},
 	}
 	for _, cluster := range clusters { s.clusters[cluster.Slug] = cluster }
 }
