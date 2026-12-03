@@ -152,3 +152,40 @@ func TestEmbedReturnsTypedErrorAfterRateLimitRetriesAreExhausted(t *testing.T) {
 		t.Fatalf("HTTP request count = %d, want initial request plus %d retries", calls, maxEmbeddingRetries)
 	}
 }
+
+func TestCarterMonologueMessagesUseComedyBibleStructure(t *testing.T) {
+	story := "На совещании начальник читает правила из таблицы."
+	joke := "Подобранная шутка для примера."
+	messages := monologueMessages(story, "carter", []string{joke})
+	if len(messages) != 2 || messages[0].Role != "system" || messages[1].Role != "user" {
+		t.Fatalf("Carter messages = %#v, want system and user messages", messages)
+	}
+
+	for _, required := range []string{
+		"Установка (серьёзная часть) = Позиция + Тема + Предпосылка",
+		"«Странно», «Страшно» или «Сложно»",
+		"Позицию «Глупо» не используй",
+		"1. Ассоциации по теме (ментальная карта)",
+		"Отыгрыш 1 (Реальность)",
+		"Микс / Отыгрыш 2 (Вымысел)",
+		"4. Сборка (Готовый текст для сцены)",
+		"по шести правилам",
+	} {
+		if !strings.Contains(messages[0].Content, required) {
+			t.Errorf("Carter system prompt does not contain %q", required)
+		}
+	}
+	if !strings.Contains(messages[1].Content, story) || !strings.Contains(messages[1].Content, joke) {
+		t.Errorf("Carter user prompt should include the story and selected joke: %q", messages[1].Content)
+	}
+}
+
+func TestOtherMonologueStylesKeepTheirStyleSpecificPrompt(t *testing.T) {
+	messages := monologueMessages("Личная история.", "carlin", nil)
+	if len(messages) != 2 || !strings.Contains(messages[1].Content, "резкую социальную сатиру") {
+		t.Fatalf("Carlin messages = %#v, want the existing Carlin prompt", messages)
+	}
+	if strings.Contains(messages[0].Content, "Библия комедии") {
+		t.Fatal("Carter instructions should not replace the system prompt for other styles")
+	}
+}
