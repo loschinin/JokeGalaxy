@@ -180,6 +180,7 @@ function App() {
   const [credits, setCredits] = useState(0);
   const sentinelRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const searchRequestRef = useRef(0);
   const mapLoadedRequestRef = useRef<number | null>(null);
 
   const showToast = useCallback((message: string) => setToastMessage(message), []);
@@ -490,8 +491,9 @@ function App() {
   const visibleJokes = useMemo(() => allJokes.filter((joke) => !joke.isAdult || allowAdultJokes), [allJokes, allowAdultJokes]);
 
   const runSearch = async (query = searchText, mode = searchMode) => {
+    const requestID = ++searchRequestRef.current;
     const trimmed = query.trim();
-    if (!trimmed) { setSubmittedQuery(''); setSearchResponse(null); return; }
+    if (!trimmed) { setSubmittedQuery(''); setSearchResponse(null); setIsSearching(false); return; }
     setSubmittedQuery(trimmed);
     setIsSearching(true);
     try {
@@ -506,6 +508,7 @@ function App() {
         const local = rankLocally(trimmed, visibleJokes, mode);
         result = { keyword_results: local.keyword, semantic_results: local.semantic, query: trimmed, mode };
       }
+      if (requestID !== searchRequestRef.current) return;
       setSearchResponse(result);
       const allMatches = [...(result.keyword_results ?? []), ...(result.semantic_results ?? [])];
       if (allMatches.length) {
@@ -519,7 +522,9 @@ function App() {
       const first = matches[0];
       if (first) setSelectedJoke(first);
       if (!first) showToast(activeTriggers.length ? 'По выбранным тегам совпадений пока нет. Попробуйте снять часть фильтров.' : 'Пока не нашли совпадений. Попробуйте переформулировать запрос.');
-    } finally { setIsSearching(false); }
+    } finally {
+      if (requestID === searchRequestRef.current) setIsSearching(false);
+    }
   };
 
   const visibleSearchResponse = useMemo(() => {
@@ -851,7 +856,7 @@ function HomePage(props: {
       <form className="search-box" onSubmit={(event) => { event.preventDefault(); void runSearch(); }}>
         <span className="search-leading"><Search size={19} /></span>
         <input ref={searchInputRef} value={searchText} onChange={(event) => setSearchText(event.target.value)} placeholder="Например: «когда дедлайн уже вчера»" aria-label="Найти шутку" />
-        {searchText && <button type="button" className="clear-search" onClick={() => setSearchText('')} aria-label="Очистить поиск"><X size={16} /></button>}
+        {searchText && <button type="button" className="clear-search" onClick={() => { setSearchText(''); void runSearch(''); }} aria-label="Очистить поиск"><X size={16} /></button>}
         <button type="button" className="voice-button" onClick={onVoice} aria-label="Голосовой поиск"><Mic size={17} /><span>Голосом</span></button>
         <button className="search-submit" aria-label="Искать">{isSearching ? <LoaderCircle size={18} className="spin" /> : <ArrowRight size={18} />}</button>
       </form>
