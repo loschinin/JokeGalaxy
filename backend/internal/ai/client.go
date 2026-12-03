@@ -181,16 +181,34 @@ func (c *Client) Embed(ctx context.Context, text string, query bool) ([]float32,
 }
 
 func (c *Client) StreamMonologue(ctx context.Context, story, style string, jokes []string, onChunk func(string) error) error {
-	if strings.TrimSpace(c.DeepSeekAPIKey) == "" { return errors.New("DEEPSEEK_API_KEY is not configured") }
-	stylePrompt := map[string]string{
-		"custom": "Сохраняй естественный голос рассказчика, чётко выстрой сетап, развитие и панчлайн.",
-		"carlin": "Используй резкую социальную сатиру, разбирай абсурд правил и слов, наращивай ритм.",
-		"zhvanetsky": "Используй тонкую самоиронию, краткие афористичные фразы и бытовые парадоксы.",
-		"carter": "Строй материал как Comedy Bible: личная уязвимость, эмоция «что меня бесит или пугает» и выразительные акт-аут панчлайны.",
+	if strings.TrimSpace(c.DeepSeekAPIKey) == "" {
+		return errors.New("DEEPSEEK_API_KEY is not configured")
 	}
-	if stylePrompt[style] == "" { style = "custom" }
+	return c.streamChat(ctx, monologueMessages(story, style, jokes), onChunk)
+}
+
+func monologueMessages(story, style string, jokes []string) []message {
+	if style == "carter" {
+		prompt := fmt.Sprintf("Исходная история или идея пользователя:\n%s\n\nПодобранные шутки — только вспомогательный материал; используй их, если они органично подходят:\n%s", story, strings.Join(jokes, "\n---\n"))
+		return []message{
+			{Role: "system", Content: judyCarterSystemPrompt},
+			{Role: "user", Content: prompt},
+		}
+	}
+
+	stylePrompt := map[string]string{
+		"custom":     "Сохраняй естественный голос рассказчика, чётко выстрой сетап, развитие и панчлайн.",
+		"carlin":     "Используй резкую социальную сатиру, разбирай абсурд правил и слов, наращивай ритм.",
+		"zhvanetsky": "Используй тонкую самоиронию, краткие афористичные фразы и бытовые парадоксы.",
+	}
+	if stylePrompt[style] == "" {
+		style = "custom"
+	}
 	prompt := fmt.Sprintf("Создай оригинальный русскоязычный стендап-монолог на 350–550 слов по личной истории. %s Используй выбранные шутки только как материал, не вставляй их механически. Сохраняй доброжелательность, не выдумывай факты о рассказчике. История: %s\nПодобранные шутки:\n%s", stylePrompt[style], story, strings.Join(jokes, "\n---\n"))
-	return c.streamChat(ctx, []message{{Role: "system", Content: "Ты опытный редактор авторского стендапа на русском языке. Пиши живо и естественно; не добавляй заголовки, если это не нужно для ритма."}, {Role: "user", Content: prompt}}, onChunk)
+	return []message{
+		{Role: "system", Content: "Ты опытный редактор авторского стендапа на русском языке. Пиши живо и естественно; не добавляй заголовки, если это не нужно для ритма."},
+		{Role: "user", Content: prompt},
+	}
 }
 
 type message struct { Role string `json:"role"`; Content string `json:"content"` }
