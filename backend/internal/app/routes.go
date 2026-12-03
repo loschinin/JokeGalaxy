@@ -61,9 +61,11 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /tag/{tag}", s.handleSSRTag)
 	mux.HandleFunc("GET /user/me", s.handleSPA)
 	mux.HandleFunc("GET /user/{id}", s.handleSSRUser)
-	for _, path := range []string{"/{$}", "/standup", "/favorites", "/admin"} {
+	for _, path := range []string{"/{$}", "/standup", "/favorites"} {
 		mux.HandleFunc("GET "+path, s.handleSPA)
 	}
+	mux.HandleFunc("GET /admin", s.handleAdminSPA)
+	mux.HandleFunc("GET /admin/", s.handleAdminSPA)
 
 	dist := s.frontendDist()
 	assetsDir := filepath.Join(dist, "assets")
@@ -82,6 +84,15 @@ func (s *Server) routes() *http.ServeMux {
 		s.handleSPA(w, r)
 	})
 	return mux
+}
+
+func (s *Server) handleAdminSPA(w http.ResponseWriter, r *http.Request) {
+	user, authenticated := s.userFromRequest(r)
+	if !authenticated || user.Role != "admin" {
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+		return
+	}
+	s.handleSPA(w, r)
 }
 
 func (s *Server) Handler() http.Handler {

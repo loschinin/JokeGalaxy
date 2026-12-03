@@ -174,6 +174,7 @@ function App() {
   const [showMobileMenu, setShowMobileMenu] = useState(false);
   const [installPrompt, setInstallPrompt] = useState<any>(null);
   const [currentUser, setCurrentUser] = useState<Author | null>(null);
+  const [authChecked, setAuthChecked] = useState(false);
   const [publicProfile, setPublicProfile] = useState<Author | null>(null);
   const [backendAvailable, setBackendAvailable] = useState(false);
   const [credits, setCredits] = useState(0);
@@ -264,6 +265,7 @@ function App() {
           username: rawUser.username || 'Пользователь',
           avatarUrl: rawUser.avatar_url || rawUser.avatarUrl,
           email: rawUser.email || '',
+          role: rawUser.role || 'user',
           bio: rawUser.bio || '',
           createdAt: rawUser.created_at,
           age: Number.isFinite(Number(rawUser.age)) ? Number(rawUser.age) : undefined,
@@ -283,12 +285,18 @@ function App() {
         setCurrentUser(null);
         setCredits(0);
       }
-    }).catch(() => { setBackendAvailable(false); setCurrentUser(null); setCredits(0); });
+    }).catch(() => { setBackendAvailable(false); setCurrentUser(null); setCredits(0); }).finally(() => setAuthChecked(true));
     return () => {
       window.removeEventListener('popstate', handlePop);
       window.removeEventListener('beforeinstallprompt', handleInstall);
     };
   }, [readLocation, refreshPopularTriggers]);
+
+  useEffect(() => {
+    if (page !== 'admin' || !authChecked || currentUser?.role === 'admin') return;
+    showToast('Панель редакции доступна только администратору.');
+    navigate('/');
+  }, [page, authChecked, currentUser?.role, navigate, showToast]);
 
   useEffect(() => {
     if (!backendAvailable || page !== 'home') return;
@@ -712,7 +720,7 @@ function App() {
           {currentUser && <div className="credit-mini"><span className="credit-icon"><Zap size={15} fill="currentColor" /></span><div><strong>{credits} генераций</strong><small>на вашем балансе</small></div><button onClick={() => setShowCreditsModal(true)} aria-label="Пополнить баланс"><Plus size={15} /></button></div>}
           <button className="install-cta" onClick={handleInstall}><span className="install-star"><Sparkles size={14} /></span><span><b>С собой в телефоне</b><small>Установить приложение</small></span><ArrowUpRight size={15} /></button>
           {currentUser ? <button className="profile-mini" onClick={() => navigate('/user/me')}><Avatar user={currentUser} size="small" /><span><b>{currentUser.username}</b><small>Ваш профиль</small></span><ChevronRight size={14} /></button> : <button className="profile-mini" onClick={() => backendAvailable ? window.location.assign('/auth/yandex/login') : showToast('Вход станет доступен после подключения сервера.')}><span className="avatar avatar-small account-action-icon"><UserRound size={15} /></span><span><b>{backendAvailable ? 'Войти через Яндекс' : 'Нет подключения к серверу'}</b><small>Профиль появится после входа</small></span><ChevronRight size={14} /></button>}
-          <a className="admin-subtle-link" href="/admin" onClick={(event) => { event.preventDefault(); navigate('/admin'); }}><Shield size={13} /> Панель редакции</a>
+          {currentUser?.role === 'admin' && <a className="admin-subtle-link" href="/admin" onClick={(event) => { event.preventDefault(); navigate('/admin'); }}><Shield size={13} /> Панель редакции</a>}
         </div>
       </aside>
 
@@ -743,7 +751,7 @@ function App() {
           {page === 'favorites' && <FavoritesPage jokes={filteredJokes} onLike={toggleLike} onFavorite={toggleFavorite} onTag={openTag} onProfile={openProfile} onOpen={openJoke} onShare={shareJoke} onExplore={() => navigate('/')} authRequired={backendAvailable && !currentUser} hasMore={serverHasMore} loadingMore={loadingMore} onLoadMore={loadMoreServer} />}
           {page === 'profile' && (currentProfile ? <ProfilePage user={currentProfile} isOwner={profileId === 'me' || profileId === currentUser?.id} authenticated={Boolean(currentUser)} onLogout={signOut} jokes={filteredJokes} allJokes={visibleJokes} onLike={toggleLike} onFavorite={toggleFavorite} onTag={openTag} onProfile={openProfile} onOpen={openJoke} onShare={shareJoke} onAdd={() => setShowAddModal(true)} onEdit={startEditJoke} onOpenStudio={() => navigate('/standup')} showToast={showToast} hasMore={serverHasMore} loadingMore={loadingMore} onLoadMore={loadMoreServer} /> : <ProfileUnavailable profileId={profileId} backendAvailable={backendAvailable} />)}
           {page === 'detail' && detailJoke ? <DetailPage joke={detailJoke} similar={similarJokes} onLike={toggleLike} onFavorite={toggleFavorite} onTag={openTag} onProfile={openProfile} onOpen={openJoke} onShare={shareJoke} onBack={() => navigate('/')} onEdit={currentUser?.id === detailJoke.author.id ? startEditJoke : undefined} /> : page === 'detail' ? <section className="detail-page"><EmptyState title="Шутка не найдена" text="В коллекции пока нет этой публикации." button="Вернуться в галактику" onClick={() => navigate('/')} /></section> : null}
-          {page === 'admin' && <AdminConsole jokes={allJokes} setJokes={setAllJokes} onlineMode={backendAvailable} showToast={showToast} onRefreshTriggers={refreshPopularTriggers} />}
+          {page === 'admin' && (currentUser?.role === 'admin' ? <AdminConsole jokes={allJokes} setJokes={setAllJokes} onlineMode={backendAvailable} showToast={showToast} onRefreshTriggers={refreshPopularTriggers} /> : <section className="admin-page"><EmptyState title={authChecked ? 'Нет доступа' : 'Проверяем доступ'} text="Панель редакции доступна только пользователям с ролью администратора." /></section>)}
           {page === 'legal' && <LegalPages kind={legalPage} />}
         </div>
         <footer className="app-footer">
