@@ -123,14 +123,17 @@ func TestCSVImportSkipsOnlyExactTextAndKeepsSimilarJokesVisible(t *testing.T) {
 	}
 }
 
-func TestResolveClusterSlugAcceptsCSVSlugAndDisplayName(t *testing.T) {
+func TestResolveClusterSlugAcceptsCSVSlugCurrentNameAndLegacyName(t *testing.T) {
 	clusters := []Cluster{
-		{Slug: "it", Name: "IT и программисты"},
-		{Slug: "puns", Name: "Каламбуры и игра слов"},
+		{Slug: "it", Name: "IT"},
+		{Slug: "puns", Name: "Каламбуры"},
 	}
 	for raw, want := range map[string]string{
 		"it":                "it",
+		"IT":                "it",
 		"IT и программисты": "it",
+		"puns":              "puns",
+		"Каламбуры":         "puns",
 		"  каламбуры и игра слов  ": "puns",
 	} {
 		if slug := resolveClusterSlug(raw, clusters); slug != want {

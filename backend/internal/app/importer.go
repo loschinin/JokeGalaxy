@@ -251,10 +251,25 @@ func (s *Server) processCSVImport(ctx context.Context, jobID string, user User, 
 	if s.db != nil { _, _ = s.db.ExecContext(ctx, `UPDATE import_jobs SET status=$1, processed_rows=$2, error_text=$3, finished_at=NOW() WHERE id=$4`, finalStatus, len(items), statusMessage, parseID(jobID)) }
 }
 
+var legacyClusterSlugs = map[string]string{
+	"каламбуры и игра слов": "puns",
+	"it и программисты": "it",
+	"отношения, семья и секс": "relationships",
+	"врачи и здоровье": "medicine",
+	"работа, деньги и офис": "work-money",
+	"политика, общество и законы": "politics",
+	"школа, студенты и армия": "study-army",
+	"кино, герои и фольклор": "heroes",
+	"черный юмор и философия": "dark-philosophy",
+}
+
 func resolveClusterSlug(raw string, clusters []Cluster) string {
 	value := strings.ToLower(strings.TrimSpace(raw))
 	for _, cluster := range clusters {
 		if value == strings.ToLower(cluster.Slug) || value == strings.ToLower(cluster.Name) { return cluster.Slug }
+	}
+	if legacySlug := legacyClusterSlugs[value]; legacySlug != "" {
+		for _, cluster := range clusters { if cluster.Slug == legacySlug { return legacySlug } }
 	}
 	return ""
 }

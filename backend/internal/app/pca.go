@@ -13,7 +13,7 @@ import (
 
 const pcaCoordinateScale = 25.0
 const pcaMaxIterations = 512
-const embeddingTextVersion = 2
+const embeddingTextVersion = 3
 
 func embeddingText(text string, triggers []string, cluster Cluster) string {
 	label := strings.TrimSpace(cluster.Name)

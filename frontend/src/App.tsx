@@ -889,59 +889,9 @@ function HomePage(props: {
       <div className="home-title-row"><div><h1>Найдите свою <span>шутку.</span></h1><p>{SEARCH_MODE_DESCRIPTIONS[searchMode]}</p></div><button className="daily-note" onClick={() => { if (galaxyJokes.length) chooseRandomGalaxyJoke(); else if (allJokes.length) onClear(); else onAdd(); }}><span className="daily-note-icon"><Sparkles size={16} /></span><span><b>{galaxyJokes.length ? 'Есть минутка?' : allJokes.length ? 'Орбита пуста' : 'Коллекция пуста'}</b><small>{galaxyJokes.length ? 'Выбрать случайную шутку' : allJokes.length ? 'Сбросить фильтры' : 'Опубликовать первую'}</small></span><ArrowUpRight size={15} /></button></div>
     </section>
 
-    <section className="search-section" aria-label="Поиск шуток">
-      <form className="search-box" onSubmit={(event) => { event.preventDefault(); void runSearch(); }}>
-        <span className="search-leading"><Search size={19} /></span>
-        <input ref={searchInputRef} value={searchText} onChange={(event) => setSearchText(event.target.value)} placeholder="Слово или тема" aria-label="Найти шутку" />
-        {searchText && <button type="button" className="clear-search" onClick={() => { setSearchText(''); void runSearch(''); }} aria-label="Очистить поиск"><X size={16} /></button>}
-        <button type="button" className="voice-button" onClick={onVoice} aria-label="Голосовой поиск"><Mic size={17} /><span>Голосом</span></button>
-        <button className="search-submit" aria-label="Искать">{isSearching ? <LoaderCircle size={18} className="spin" /> : <ArrowRight size={18} />}</button>
-      </form>
-      <div className="search-control-row">
-        <div className="mode-switch" role="tablist" aria-label="Режим поиска">
-          {(['hybrid', 'text', 'semantic'] as SearchMode[]).map((mode) => <button key={mode} className={`mode-tab ${searchMode === mode ? 'mode-tab-active' : ''}`} role="tab" aria-selected={searchMode === mode} onClick={() => setSearchMode(mode)}>
-            {mode === 'hybrid' && <Sparkles size={13} />}{mode === 'text' && <Search size={13} />}{mode === 'semantic' && <Compass size={13} />}{MODE_LABELS[mode]}
-          </button>)}
-        </div>
-      </div>
-    </section>
-
-    {submittedQuery && <section className="search-results-section" aria-live="polite">
-      <div className="results-heading"><div><span className="section-kicker">РЕЗУЛЬТАТЫ ПОИСКА</span><h2>Для запроса <span className="query-highlight">«{submittedQuery}»</span></h2></div><button className="clear-results" onClick={onClear}><X size={14} /> Очистить поиск</button></div>
-      <div className="results-meta"><span className="result-mode-pill"><Sparkles size={12} />{MODE_LABELS[searchMode]}</span><span>{(keywordResults.length + semanticResults.length).toLocaleString('ru-RU')} совпадений</span><span className="result-live-dot" />{isSearching ? 'Ищем в галактике…' : 'Релевантность учтена'}</div>
-      {searchResponse?.semantic_fallback && <div className="no-results-note"><Info size={15} />Смысловой сервис недоступен или часть векторов ещё не заполнена; выдача дополнена совпадениями по тексту и тегам.</div>}
-      {!keywordResults.length && !semanticResults.length && !isSearching && <div className="no-results-note"><Info size={15} />{activeTriggers.length ? 'По выбранным тегам совпадений пока нет. Попробуйте снять часть фильтров или изменить запрос.' : allJokes.length ? 'Точных совпадений пока нет. Попробуйте изменить запрос.' : 'Коллекция пока пуста — добавьте первую шутку.'}</div>}
-      {keywordResults.length > 0 && <div className="result-group"><div className="result-group-title"><span className="result-index">01</span><div><h3>Совпадения по словам</h3><p>Текст шутки и смысловые триггеры</p></div><span className="result-count">{keywordResults.length}</span></div><div className="result-card-grid">{keywordResults.slice(0, 4).map((joke) => <div key={joke.id} className="result-card-wrap"><div className="relevance-badge">{Math.round((joke.relevance ?? 0.82) * 100)}% в тему</div><JokeCard joke={joke} compact onLike={onLike} onFavorite={onFavorite} onTag={onTag} onProfile={onProfile} onOpen={onOpen} onShare={onShare} onCopy={onCopy} /></div>)}</div></div>}
-      {semanticResults.length > 0 && <div className="result-group semantic-group"><div className="result-group-title"><span className="result-index semantic-index">{searchMode === 'semantic' ? '01' : '02'}</span><div><h3>{searchResponse?.semantic_fallback ? 'Смысловой поиск с подстраховкой' : searchMode === 'semantic' ? 'По смыслу и ситуации' : 'Похожие по смыслу'}</h3><p>{searchResponse?.semantic_fallback ? 'Где вектор недоступен, помогают текст и теги' : 'Нашли даже без общих слов'}</p></div><span className="result-count">{semanticResults.length}</span></div><div className="result-card-grid">{semanticResults.slice(0, 4).map((joke) => <div key={joke.id} className="result-card-wrap"><div className="relevance-badge semantic-relevance">{Math.round((joke.relevance ?? 0.76) * 100)}% близко</div><JokeCard joke={joke} compact onLike={onLike} onFavorite={onFavorite} onTag={onTag} onProfile={onProfile} onOpen={onOpen} onShare={onShare} onCopy={onCopy} /></div>)}</div></div>}
-      {isSearching && <div className="search-loading"><LoaderCircle size={16} className="spin" /> Подбираем смысловые совпадения…</div>}
-    </section>}
-
-    {(popularTriggers.length > 0 || activeTriggers.length > 0) && <div className="popular-row">
-      {popularTriggers.length > 0 && <div className="popular-label" title="Показаны 20 самых частых смысловых тегов из коллекции."><Tags size={14} /><span>ТОП-20 ТЕГОВ</span></div>}
-      <div className="popular-tags">{popularTriggers.map((tag, index) => {
-        const selected = activeTriggers.some((trigger) => normalizeTrigger(trigger) === normalizeTrigger(tag));
-        return <button key={tag} aria-pressed={selected} className={`popular-tag ${selected ? 'popular-tag-active' : ''}`} onClick={() => onTag(tag)}><span className={`popular-dot pop-dot-${index % 4}`} />{tag}</button>;
-      })}</div>
-      {activeTriggers.length > 0 && <button type="button" className="clear-tags-button" onClick={onClearTags} aria-label={`Сбросить выбранные теги: ${activeTriggers.length}`}><X size={13} />Сбросить</button>}
-      <button className="all-tags-link" onClick={() => setShowClusterMenu((value) => !value)}>Фильтры <ChevronDown size={13} /></button>
-    </div>}
-
-    <div className="filter-panel">
-      <div className="filter-left">
-        <div className="cluster-filter-wrap">
-          <button className={`filter-button ${clusterFilters.length ? 'filter-button-on' : ''}`} onClick={() => setShowClusterMenu((value) => !value)}><span className="filter-button-icon"><SlidersHorizontalIcon /></span>Темы{clusterFilters.length > 0 && <span className="filter-count">{clusterFilters.length}</span>}<ChevronDown size={14} /></button>
-          {showClusterMenu && <div className="cluster-dropdown"><div className="dropdown-title"><b>Выберите темы</b><button onClick={() => setShowClusterMenu(false)} aria-label="Закрыть"><X size={14} /></button></div>{clusters.map((cluster) => <button key={cluster.slug} className="cluster-option" onClick={() => setClusterFilters((current) => current.includes(cluster.slug) ? current.filter((slug) => slug !== cluster.slug) : [...current, cluster.slug])}><span className="cluster-dot" style={{ background: cluster.color }} /><span>{cluster.name}</span>{clusterFilters.includes(cluster.slug) && <Check size={14} />}</button>)}<button className="dropdown-reset" onClick={() => setClusterFilters([])}>Сбросить выбор</button></div>}
-        </div>
-        <button className={`filter-button ${onlyMine ? 'filter-button-on' : ''}`} onClick={() => setOnlyMine(!onlyMine)}><UserRound size={15} />Только мои</button>
-        {activeTriggers.map((trigger) => <button key={normalizeTrigger(trigger)} className="active-filter-chip" onClick={() => onTag(trigger)}>#{trigger}<X size={13} /></button>)}
-        {activeClusterNames.map((name) => <button key={name} className="active-filter-chip" onClick={() => setClusterFilters((current) => current.filter((slug) => !clusters.find((cluster) => cluster.slug === slug && cluster.name === name)))}>{name}<X size={13} /></button>)}
-      </div>
-      <label className="sort-select"><span>Сортировка</span><select value={sortMode} onChange={(event) => setSortMode(event.target.value as SortMode)} aria-label="Сортировка шуток">{Object.entries(SORT_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select><ChevronDown size={13} /></label>
-    </div>
-
     <section className={galaxyJokes.length ? 'explore-grid' : 'explore-grid explore-grid-empty'}>
       <div className="panel galaxy-panel">
-        <div className="panel-heading galaxy-heading"><div><div className="panel-title-line"><span className="orbit-mark"><span /></span><h2>Карта юмора</h2><span className="live-pill"><span />{allJokes.length ? 'В эфире' : 'Пока пусто'}</span></div><p>Цвет показывает класс, а соседство точек — сходство эмбеддингов после проекции в 3D.</p></div><button className="icon-button muted-icon-button" onClick={chooseRandomGalaxyJoke} disabled={!galaxyJokes.length} aria-label="Случайная шутка"><Sparkles size={16} /></button></div>
+        <div className="panel-heading galaxy-heading"><div><div className="panel-title-line"><span className="orbit-mark"><span /></span><h2>Карта юмора</h2><span className="live-pill"><span />{allJokes.length ? 'В эфире' : 'Пока пусто'}</span></div><p>Цвет показывает кластер, а соседство точек — сходство эмбеддингов.</p></div><button className="icon-button muted-icon-button" onClick={chooseRandomGalaxyJoke} disabled={!galaxyJokes.length} aria-label="Случайная шутка"><Sparkles size={16} /></button></div>
         <div className="map-collection-controls">
           <span className={`map-collection-status ${mapCollectionError ? 'map-collection-status-error' : ''}`} role="status" aria-live="polite">
             {mapCollectionLoading ? <LoaderCircle size={13} className="spin" /> : mapCollectionError ? <Info size={13} /> : mapCollectionCount !== null ? <Check size={13} /> : null}
@@ -1002,8 +952,58 @@ function HomePage(props: {
       </aside> : null}
     </section>
 
+    <section className="search-section" aria-label="Поиск шуток">
+      <form className="search-box" onSubmit={(event) => { event.preventDefault(); void runSearch(); }}>
+        <span className="search-leading"><Search size={19} /></span>
+        <input ref={searchInputRef} value={searchText} onChange={(event) => setSearchText(event.target.value)} placeholder="Слово или тема" aria-label="Найти шутку" />
+        {searchText && <button type="button" className="clear-search" onClick={() => { setSearchText(''); void runSearch(''); }} aria-label="Очистить поиск"><X size={16} /></button>}
+        <button type="button" className="voice-button" onClick={onVoice} aria-label="Голосовой поиск"><Mic size={17} /><span>Голосом</span></button>
+        <button className="search-submit" aria-label="Искать">{isSearching ? <LoaderCircle size={18} className="spin" /> : <ArrowRight size={18} />}</button>
+      </form>
+      <div className="search-control-row">
+        <div className="mode-switch" role="tablist" aria-label="Режим поиска">
+          {(['hybrid', 'text', 'semantic'] as SearchMode[]).map((mode) => <button key={mode} className={`mode-tab ${searchMode === mode ? 'mode-tab-active' : ''}`} role="tab" aria-selected={searchMode === mode} onClick={() => setSearchMode(mode)}>
+            {mode === 'hybrid' && <Sparkles size={13} />}{mode === 'text' && <Search size={13} />}{mode === 'semantic' && <Compass size={13} />}{MODE_LABELS[mode]}
+          </button>)}
+        </div>
+      </div>
+    </section>
+
+    {submittedQuery && <section className="search-results-section" aria-live="polite">
+      <div className="results-heading"><div><span className="section-kicker">РЕЗУЛЬТАТЫ ПОИСКА</span><h2>Для запроса <span className="query-highlight">«{submittedQuery}»</span></h2></div><button className="clear-results" onClick={onClear}><X size={14} /> Очистить поиск</button></div>
+      <div className="results-meta"><span className="result-mode-pill"><Sparkles size={12} />{MODE_LABELS[searchMode]}</span><span>{(keywordResults.length + semanticResults.length).toLocaleString('ru-RU')} совпадений</span><span className="result-live-dot" />{isSearching ? 'Ищем в галактике…' : 'Релевантность учтена'}</div>
+      {searchResponse?.semantic_fallback && <div className="no-results-note"><Info size={15} />Смысловой сервис недоступен или часть векторов ещё не заполнена; выдача дополнена совпадениями по тексту и тегам.</div>}
+      {!keywordResults.length && !semanticResults.length && !isSearching && <div className="no-results-note"><Info size={15} />{activeTriggers.length ? 'По выбранным тегам совпадений пока нет. Попробуйте снять часть фильтров или изменить запрос.' : allJokes.length ? 'Точных совпадений пока нет. Попробуйте изменить запрос.' : 'Коллекция пока пуста — добавьте первую шутку.'}</div>}
+      {keywordResults.length > 0 && <div className="result-group"><div className="result-group-title"><span className="result-index">01</span><div><h3>Совпадения по словам</h3><p>Текст шутки и смысловые триггеры</p></div><span className="result-count">{keywordResults.length}</span></div><div className="result-card-grid">{keywordResults.slice(0, 4).map((joke) => <div key={joke.id} className="result-card-wrap"><div className="relevance-badge">{Math.round((joke.relevance ?? 0.82) * 100)}% в тему</div><JokeCard joke={joke} compact onLike={onLike} onFavorite={onFavorite} onTag={onTag} onProfile={onProfile} onOpen={onOpen} onShare={onShare} onCopy={onCopy} /></div>)}</div></div>}
+      {semanticResults.length > 0 && <div className="result-group semantic-group"><div className="result-group-title"><span className="result-index semantic-index">{searchMode === 'semantic' ? '01' : '02'}</span><div><h3>{searchResponse?.semantic_fallback ? 'Смысловой поиск с подстраховкой' : searchMode === 'semantic' ? 'По смыслу и ситуации' : 'Похожие по смыслу'}</h3><p>{searchResponse?.semantic_fallback ? 'Где вектор недоступен, помогают текст и теги' : 'Нашли даже без общих слов'}</p></div><span className="result-count">{semanticResults.length}</span></div><div className="result-card-grid">{semanticResults.slice(0, 4).map((joke) => <div key={joke.id} className="result-card-wrap"><div className="relevance-badge semantic-relevance">{Math.round((joke.relevance ?? 0.76) * 100)}% близко</div><JokeCard joke={joke} compact onLike={onLike} onFavorite={onFavorite} onTag={onTag} onProfile={onProfile} onOpen={onOpen} onShare={onShare} onCopy={onCopy} /></div>)}</div></div>}
+      {isSearching && <div className="search-loading"><LoaderCircle size={16} className="spin" /> Подбираем смысловые совпадения…</div>}
+    </section>}
+
+    {(popularTriggers.length > 0 || activeTriggers.length > 0) && <div className="popular-row">
+      {popularTriggers.length > 0 && <div className="popular-label" title="Показаны 20 самых частых смысловых тегов из коллекции."><Tags size={14} /><span>ТОП-20 ТЕГОВ</span></div>}
+      <div className="popular-tags">{popularTriggers.map((tag, index) => {
+        const selected = activeTriggers.some((trigger) => normalizeTrigger(trigger) === normalizeTrigger(tag));
+        return <button key={tag} aria-pressed={selected} className={`popular-tag ${selected ? 'popular-tag-active' : ''}`} onClick={() => onTag(tag)}><span className={`popular-dot pop-dot-${index % 4}`} />{tag}</button>;
+      })}</div>
+      {activeTriggers.length > 0 && <button type="button" className="clear-tags-button" onClick={onClearTags} aria-label={`Сбросить выбранные теги: ${activeTriggers.length}`}><X size={13} />Сбросить</button>}
+      <button className="all-tags-link" onClick={() => setShowClusterMenu((value) => !value)}>Фильтры <ChevronDown size={13} /></button>
+    </div>}
+
+    <div className="filter-panel">
+      <div className="filter-left">
+        <div className="cluster-filter-wrap">
+          <button className={`filter-button ${clusterFilters.length ? 'filter-button-on' : ''}`} onClick={() => setShowClusterMenu((value) => !value)}><span className="filter-button-icon"><SlidersHorizontalIcon /></span>Кластеры{clusterFilters.length > 0 && <span className="filter-count">{clusterFilters.length}</span>}<ChevronDown size={14} /></button>
+          {showClusterMenu && <div className="cluster-dropdown"><div className="dropdown-title"><b>Выберите кластеры</b><button onClick={() => setShowClusterMenu(false)} aria-label="Закрыть"><X size={14} /></button></div>{clusters.map((cluster) => <button key={cluster.slug} className="cluster-option" onClick={() => setClusterFilters((current) => current.includes(cluster.slug) ? current.filter((slug) => slug !== cluster.slug) : [...current, cluster.slug])}><span className="cluster-dot" style={{ background: cluster.color }} /><span>{cluster.name}</span>{clusterFilters.includes(cluster.slug) && <Check size={14} />}</button>)}<button className="dropdown-reset" onClick={() => setClusterFilters([])}>Сбросить выбор</button></div>}
+        </div>
+        <button type="button" className={`filter-switch ${onlyMine ? 'filter-switch-on' : ''}`} role="switch" aria-checked={onlyMine} onClick={() => setOnlyMine(!onlyMine)}><span>Мои</span><span className="filter-switch-track" aria-hidden="true"><span /></span></button>
+        {activeTriggers.map((trigger) => <button key={normalizeTrigger(trigger)} className="active-filter-chip" onClick={() => onTag(trigger)}>#{trigger}<X size={13} /></button>)}
+        {activeClusterNames.map((name) => <button key={name} className="active-filter-chip" onClick={() => setClusterFilters((current) => current.filter((slug) => !clusters.find((cluster) => cluster.slug === slug && cluster.name === name)))}>{name}<X size={13} /></button>)}
+      </div>
+      <label className="sort-select"><span>Сортировка</span><select value={sortMode} onChange={(event) => setSortMode(event.target.value as SortMode)} aria-label="Сортировка шуток">{Object.entries(SORT_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select><ChevronDown size={13} /></label>
+    </div>
+
     <section className="feed-section">
-      <div className="feed-heading"><div><span className="section-kicker">ИЗ ВСЕХ ОРБИТ</span><h2>{activeTriggers.length === 1 ? `Шутки по тегу «${activeTriggers[0]}»` : activeTriggers.length > 1 ? `Шутки по тегам «${activeTriggers.join('», «')}»` : clusterFilters.length ? 'Выбранные темы' : 'Свежие шутки'} <span className="feed-count">{filteredJokes.length}</span></h2></div><button className="button button-ghost" onClick={onAdd}><Plus size={15} />Поделиться своей</button></div>
+      <div className="feed-heading"><div><span className="section-kicker">ИЗ ВСЕХ ОРБИТ</span><h2>{activeTriggers.length === 1 ? `Шутки по тегу «${activeTriggers[0]}»` : activeTriggers.length > 1 ? `Шутки по тегам «${activeTriggers.join('», «')}»` : clusterFilters.length ? 'Выбранные кластеры' : 'Свежие шутки'} <span className="feed-count">{filteredJokes.length}</span></h2></div><button className="button button-ghost" onClick={onAdd}><Plus size={15} />Поделиться своей</button></div>
       {!displayJokes.length ? allJokes.length === 0 ? <EmptyState title="Галактика ждёт первую шутку" text="После публикации она появится в ленте и на карте." button="Добавить шутку" onClick={onAdd} /> : <EmptyState title="На этой орбите пока тихо" text="Попробуйте другую тему или сортировку." button="Сбросить фильтры" onClick={onClear} /> : <div className="feed-grid">{displayJokes.map((joke) => <JokeCard key={joke.id} joke={joke} onLike={onLike} onFavorite={onFavorite} onTag={onTag} onProfile={onProfile} onOpen={onOpen} onShare={onShare} onCopy={onCopy} />)}</div>}
       {visibleCount < filteredJokes.length && <div ref={sentinelRef} className="feed-sentinel"><span className="loading-orbit" /><span>Подтягиваем шутки из другой орбиты…</span><button onClick={() => setVisibleCount((count) => Math.min(count + 8, filteredJokes.length))}>Показать ещё</button></div>}
       {visibleCount >= filteredJokes.length && serverHasMore && <div ref={sentinelRef} className="feed-sentinel"><span className="loading-orbit" /><span>{loadingMore ? 'Загружаем следующую партию…' : 'Здесь есть ещё шутки, подгружаем.'}</span><button onClick={() => void onLoadMore()}>Загрузить ещё</button></div>}

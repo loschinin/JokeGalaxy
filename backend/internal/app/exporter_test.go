@@ -106,7 +106,7 @@ func TestAdminCSVExportIncludesFullCurrentCollectionAndCanBeImported(t *testing.
 	if got := records[1][1]; got != "'=1+1; \"формула\"" {
 		t.Errorf("formula-like text = %q, want spreadsheet-safe prefix", got)
 	}
-	if got := records[1][3]; got != "Каламбуры и игра слов" {
+	if got := records[1][3]; got != "Каламбуры" {
 		t.Errorf("exported cluster = %q, want the Russian display name", got)
 	}
 	if got := records[2][1]; got != "Текст; с \"кавычками\" и\nпереводом строки" {
@@ -124,7 +124,7 @@ func TestAdminCSVExportIncludesFullCurrentCollectionAndCanBeImported(t *testing.
 		t.Errorf("importer parsed %d exported jokes, want 35", len(imported))
 	}
 	if len(imported) > 0 {
-		if imported[0].cluster != "Каламбуры и игра слов" {
+		if imported[0].cluster != "Каламбуры" {
 			t.Errorf("imported cluster value = %q, want the Russian display name", imported[0].cluster)
 		}
 		if slug := resolveClusterSlug(imported[0].cluster, server.clusterList()); slug != "puns" {
