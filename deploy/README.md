@@ -29,7 +29,16 @@ Workflow также отправляет `backend/migrations/001_init.sql`: back
 - `YANDEX_CLIENT_ID`, `YANDEX_CLIENT_SECRET` — вход через Яндекс ID.
 - `YANDEX_FOLDER_ID`, `YANDEX_API_KEY` — embeddings и смысловой поиск.
 - `DEEPSEEK_API_KEY` — AI-анализ и SSE-генерация стендап-монолога.
-- `YOOKASSA_SHOP_ID`, `YOOKASSA_SECRET_KEY` — платежи.
+- `YOOKASSA_SHOP_ID`, `YOOKASSA_SECRET_KEY` — платежи и проверка уведомлений ЮKassa через API.
+
+### URL уведомлений ЮKassa
+
+В личном кабинете ЮKassa задайте `POST {SITE_URL}/api/payments/webhook`. Для production при `SITE_URL=https://jokegalaxy.ru` это **`https://jokegalaxy.ru/api/payments/webhook`**. Включите событие `payment.succeeded`: только оно начисляет кредиты; статус и сумма дополнительно перепроверяются сервером через API ЮKassa. Не добавляйте секретный ключ в URL уведомлений.
+
+### Возможности frontend без дополнительных секретов
+
+- Озвучивание сгенерированных и сохранённых стендапов выполняется через встроенный в браузер Web Speech API; есть пауза, продолжение и остановка. Предпочитается доступный русский голос. TTS-секреты, аудиофайлы и отдельный сервис не нужны.
+- На сенсорных устройствах текстовые поля используют шрифт не меньше 16 px для предотвращения iOS Safari auto-zoom; ручной pinch-to-zoom не отключён. Подсказки в формах короткие и контекстные.
 
 Systemd-юнит задаёт несекретные параметры: `APP_ENV=production`, `PORT=8083`, `LISTEN_ADDR=127.0.0.1:8083`, `FRONTEND_DIST=/root/jokegalaxy/frontend/dist`.
 
