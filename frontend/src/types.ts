@@ -1,5 +1,5 @@
 export type SearchMode = 'hybrid' | 'text' | 'semantic';
-export type SortMode = 'newest' | 'oldest' | 'most-liked' | 'least-liked' | 'most-saved' | 'random';
+export type SortMode = 'newest' | 'oldest' | 'most-liked' | 'random';
 
 export interface Cluster {
   id: number;

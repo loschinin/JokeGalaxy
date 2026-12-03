@@ -120,8 +120,8 @@ func (s *Server) listJokesWithAdult(ctx context.Context, page, limit int, cluste
 			where = append(where, fmt.Sprintf("EXISTS (SELECT 1 FROM joke_favorites jf WHERE jf.joke_id = j.id AND jf.user_id = $%d)", len(args)))
 		}
 		order := map[string]string{
-			"newest": "j.created_at DESC, j.id DESC", "oldest": "j.created_at ASC, j.id ASC", "most-liked": "j.likes_count DESC, j.id DESC",
-			"least-liked": "j.likes_count ASC, j.id DESC", "most-saved": "j.favorites_count DESC, j.id DESC", "random": "random()",
+			"newest": "j.created_at DESC, j.id DESC", "oldest": "j.created_at ASC, j.id ASC",
+			"most-liked": "j.likes_count DESC, j.id DESC", "random": "random()",
 		}[sort]
 		if order == "" { order = "j.created_at DESC, j.id DESC" }
 		args = append(args, limit+1)
@@ -190,16 +190,6 @@ func sortJokes(items []Joke, mode string) {
 	case "most-liked":
 		less = func(i, j int) bool {
 			if items[i].LikesCount != items[j].LikesCount { return items[i].LikesCount > items[j].LikesCount }
-			return parseID(items[i].ID) > parseID(items[j].ID)
-		}
-	case "least-liked":
-		less = func(i, j int) bool {
-			if items[i].LikesCount != items[j].LikesCount { return items[i].LikesCount < items[j].LikesCount }
-			return parseID(items[i].ID) > parseID(items[j].ID)
-		}
-	case "most-saved":
-		less = func(i, j int) bool {
-			if items[i].FavoritesCount != items[j].FavoritesCount { return items[i].FavoritesCount > items[j].FavoritesCount }
 			return parseID(items[i].ID) > parseID(items[j].ID)
 		}
 	case "random":
