@@ -14,6 +14,7 @@ export interface Author {
   username: string;
   avatarUrl?: string;
   email?: string;
+  role?: string;
   bio?: string;
   createdAt?: string;
   jokesCount?: number;
