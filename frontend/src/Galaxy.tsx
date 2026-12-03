@@ -413,7 +413,7 @@ export function Galaxy({
         type="text"
         value={searchText}
         onChange={(event) => onSearchTextChange(event.target.value)}
-        placeholder="Найти шутку на карте"
+        placeholder="Поиск шутки"
         aria-label="Поиск шуток на полноэкранной карте"
         autoComplete="off"
       />
