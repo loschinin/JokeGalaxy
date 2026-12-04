@@ -1141,3 +1141,17 @@ a { color: inherit; text-decoration: none; }
   .modal-backdrop { padding-inline: calc(env(safe-area-inset-left, 0px) + 10px) calc(env(safe-area-inset-right, 0px) + 10px); }
   .add-modal, .credits-modal, .share-joke-modal { padding: 18px 15px; }
 }
+
+/* Server-rendered seller documents stay readable before React mounts. */
+.legal-page-static h1 { margin: 13px 0 0; color: #f5f3fc; font-family: 'Manrope', sans-serif; font-size: clamp(28px, 4vw, 44px); line-height: 1.15; letter-spacing: -1.5px; }
+.legal-page-static > p { max-width: 720px; color: #9296b1; font-size: 13px; line-height: 1.7; }
+.legal-page-static h2 { margin: 24px 0 6px; color: #eceaf7; font-size: 17px; letter-spacing: -.3px; }
+.legal-page-static ul, .legal-page-static ol { margin: 8px 0 0; padding-left: 21px; }
+.legal-page-static li { color: #a5a8be; font-size: 13px; line-height: 1.8; }
+.legal-page-static a { color: var(--gold); text-decoration: underline; text-underline-offset: 3px; }
+.legal-page-static dl { display: grid; gap: 8px; margin: 12px 0 0; }
+.legal-page-static dl > div { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 10px; padding: 9px 0; border-bottom: 1px solid rgba(157,165,207,.12); }
+.legal-page-static dt { color: #8e93ad; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
+.legal-page-static dd { margin: 0; color: #e2e0ee; font-size: 13px; }
+.seo-next-step { margin-top: 14px; color: #cfc9e6; }
+@media (max-width: 560px) { .legal-page-static dl > div { grid-template-columns: 1fr; gap: 2px; } }

@@ -62,11 +62,67 @@ func TestUnknownRouteReturnsNoindex404(t *testing.T) {
 
 func TestKnownClientRoutesStillServeTheApp(t *testing.T) {
 	server, _ := newSEOTestServer(t)
-	for _, path := range []string{"/standup", "/favorites", "/user/me", "/payments", "/offer", "/requisites"} {
+	for _, path := range []string{"/standup", "/favorites", "/user/me"} {
 		response := seoRequest(server, http.MethodGet, path)
 		if response.Code != http.StatusOK {
 			t.Errorf("GET %s status = %d, want 200", path, response.Code)
 		}
+	}
+}
+
+// Seller documents are listed in the sitemap, so they must answer with real
+// content and their own canonical URL instead of the empty SPA shell.
+func TestLegalPagesAreServerRendered(t *testing.T) {
+	server, _ := newSEOTestServer(t)
+	t.Setenv("SELLER_NAME", "Иван Тестов")
+	t.Setenv("SELLER_INN", "770000000001")
+	t.Setenv("SELLER_EMAIL", "seller@example.com")
+	for _, path := range []string{"/payments", "/offer", "/requisites"} {
+		response := seoRequest(server, http.MethodGet, path)
+		if response.Code != http.StatusOK {
+			t.Fatalf("GET %s status = %d, want 200", path, response.Code)
+		}
+		body := response.Body.String()
+		if !strings.Contains(body, `rel="canonical" href="https://jokegalaxy.ru`+path+`"`) {
+			t.Errorf("GET %s must point canonical to itself", path)
+		}
+		if !strings.Contains(body, `id="seo-prerender"`) || !strings.Contains(body, `id="root"`) {
+			t.Errorf("GET %s must keep server content and the React mount point", path)
+		}
+		if !strings.Contains(body, `content="index, follow`) {
+			t.Errorf("GET %s must be indexable", path)
+		}
+	}
+	payments := seoRequest(server, http.MethodGet, "/payments").Body.String()
+	// The React bundle reads the same seller data instead of its build-time copy.
+	for _, want := range []string{"Пакет из 50 генераций — 50 ₽", "ЮKassa", "seller@example.com", `id="seller-config"`, `"inn":"770000000001"`} {
+		if !strings.Contains(payments, want) {
+			t.Errorf("GET /payments missing %q", want)
+		}
+	}
+	offer := seoRequest(server, http.MethodGet, "/offer").Body.String()
+	for _, want := range []string{"Иван Тестов", "770000000001", "Публичная оферта"} {
+		if !strings.Contains(offer, want) {
+			t.Errorf("GET /offer missing %q", want)
+		}
+	}
+	requisites := seoRequest(server, http.MethodGet, "/requisites").Body.String()
+	if !strings.Contains(requisites, "770000000001") || !strings.Contains(requisites, "самозанятый") {
+		t.Error("GET /requisites should list the seller details")
+	}
+}
+
+// A sitemap that claims "today" for every URL on every request teaches crawlers
+// to ignore lastmod, so documents must carry their real revision date.
+func TestSitemapKeepsHonestLastModified(t *testing.T) {
+	server, _ := newSEOTestServer(t)
+	static := seoRequest(server, http.MethodGet, "/sitemap-static.xml").Body.String()
+	if !strings.Contains(static, "<loc>https://jokegalaxy.ru/offer</loc>\n    <lastmod>"+legalStaticLastmod+"</lastmod>") {
+		t.Errorf("/sitemap-static.xml must date /offer with the document revision, got: %s", static)
+	}
+	index := seoRequest(server, http.MethodGet, "/sitemap.xml").Body.String()
+	if strings.Contains(index, "sitemap-jokes-1.xml</loc>\n    <lastmod>") {
+		t.Error("the sitemap index should not stamp child maps with a fresh date")
 	}
 }
 

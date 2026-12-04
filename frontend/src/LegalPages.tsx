@@ -1,9 +1,34 @@
 export type LegalPageKind = 'payments' | 'offer' | 'requisites' | 'rules';
 
+// The server prints the seller data into the document (script#seller-config), so
+// client-side navigation shows the same values as the server-rendered HTML. The
+// VITE_SELLER_* variables stay as a fallback for deployments without it.
+function readSellerConfig() {
+  const fallback = {
+    name: import.meta.env.VITE_SELLER_NAME?.trim() || '',
+    inn: import.meta.env.VITE_SELLER_INN?.trim() || '',
+    email: import.meta.env.VITE_SELLER_EMAIL?.trim() || '',
+  };
+  const raw = document.getElementById('seller-config')?.textContent;
+  if (!raw) return fallback;
+  try {
+    const parsed = JSON.parse(raw) as { name?: string; inn?: string; email?: string };
+    return {
+      name: parsed.name?.trim() || fallback.name,
+      inn: parsed.inn?.trim() || fallback.inn,
+      email: parsed.email?.trim() || fallback.email,
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+const sellerDetails = readSellerConfig();
+
 const seller = {
-  name: import.meta.env.VITE_SELLER_NAME?.trim() || 'Данные исполнителя не настроены',
-  inn: import.meta.env.VITE_SELLER_INN?.trim() || 'Не указан',
-  email: import.meta.env.VITE_SELLER_EMAIL?.trim() || '',
+  name: sellerDetails.name || 'Данные исполнителя не настроены',
+  inn: sellerDetails.inn || 'Не указан',
+  email: sellerDetails.email,
 };
 
 const packages = [

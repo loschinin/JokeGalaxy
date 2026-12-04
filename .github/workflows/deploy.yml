@@ -191,6 +191,9 @@ jobs:
           INDEXNOW_KEY: ${{ secrets.INDEXNOW_KEY }}
           YANDEX_VERIFICATION: ${{ secrets.YANDEX_VERIFICATION }}
           GOOGLE_VERIFICATION: ${{ secrets.GOOGLE_VERIFICATION }}
+          SELLER_NAME: ${{ vars.VITE_SELLER_NAME }}
+          SELLER_INN: ${{ vars.VITE_SELLER_INN }}
+          SELLER_EMAIL: ${{ vars.VITE_SELLER_EMAIL }}
         shell: bash
         run: |
           set -euo pipefail
@@ -224,6 +227,9 @@ jobs:
               "INDEXNOW_KEY",
               "YANDEX_VERIFICATION",
               "GOOGLE_VERIFICATION",
+              "SELLER_NAME",
+              "SELLER_INN",
+              "SELLER_EMAIL",
               "YOOKASSA_SHOP_ID",
               "YOOKASSA_SECRET_KEY",
           )

@@ -69,6 +69,11 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /user/me", s.handleSPA)
 	mux.HandleFunc("GET /user/{id}", s.handleSSRUser)
 	mux.HandleFunc("GET /rules", s.handleSSRRules)
+	// The seller documents are server-rendered as well: they are listed in the
+	// sitemap, so they must not answer with an empty application shell.
+	mux.HandleFunc("GET /payments", s.handleSSRPayments)
+	mux.HandleFunc("GET /offer", s.handleSSROffer)
+	mux.HandleFunc("GET /requisites", s.handleSSRRequisites)
 	mux.HandleFunc("GET /{$}", s.handleHomeSPA)
 	for _, path := range []string{"/standup", "/favorites"} {
 		mux.HandleFunc("GET "+path, s.handleSPA)
@@ -121,7 +126,7 @@ func (s *Server) routes() *http.ServeMux {
 // else gets a 404 instead of an empty application shell.
 func isKnownSPAPath(path string) bool {
 	trimmed := strings.TrimSuffix(path, "/")
-	for _, known := range []string{"/standup", "/favorites", "/user/me", "/payments", "/offer", "/requisites", "/seo"} {
+	for _, known := range []string{"/standup", "/favorites", "/user/me", "/seo"} {
 		if trimmed == known { return true }
 	}
 	return false

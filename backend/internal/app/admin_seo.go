@@ -7,6 +7,7 @@ import "net/http"
 func (s *Server) handleAdminSEO(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.requireAdmin(w, r); !ok { return }
 	jokes, users := s.sitemapCounts(r)
+	seller := currentSeller()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"index_now_enabled":    s.cfg.IndexNowKey != "",
 		"yandex_verified":      s.cfg.YandexVerification != "",
@@ -18,6 +19,8 @@ func (s *Server) handleAdminSEO(w http.ResponseWriter, r *http.Request) {
 		"tags":                 len(s.popularTagList(1000000)),
 		"key_file":             s.cfg.SiteURL + "/" + s.cfg.IndexNowKey + ".txt",
 		"seed_paths":           s.sitemapSeedPaths(),
+		// The seller documents need public data before search engines index them.
+		"seller_configured": seller.Name != "" && seller.INN != "" && seller.Email != "",
 	})
 }
 
