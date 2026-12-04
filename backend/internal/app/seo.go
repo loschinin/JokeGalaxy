@@ -79,6 +79,20 @@ func (s *Server) verificationTags() template.HTML {
 	return template.HTML(strings.Join(tags, ""))
 }
 
+// homeConfigScript describes the site itself for search engines. Without
+// JavaScript a crawler reads it on "/" (and only there: every other document
+// would repeat the same block), which is exactly what Google expects for
+// sitelinks. It also gives the React bundle the deployed site URL.
+func (s *Server) homeConfigScript() template.HTML {
+	graph := s.siteGraph("ru")
+	graph["description"] = "Галактика юмора — русские шутки, каламбуры и стендап с поиском по словам и смыслу."
+	encoded, err := json.Marshal(graph)
+	if err != nil {
+		return ""
+	}
+	return template.HTML(`<script type="application/ld+json" id="site-config">` + string(encoded) + `</script>`)
+}
+
 func (s *Server) renderSEO(w http.ResponseWriter, title, description, path string, content []byte, jsonld any) {
 	var body template.HTML
 	if len(content) == 0 {
@@ -145,12 +159,53 @@ func (s *Server) handleSSRJoke(w http.ResponseWriter, r *http.Request) {
 		"datePublished": joke.CreatedAt.UTC().Format(time.RFC3339), "inLanguage": "ru",
 		"author":               map[string]any{"@type": "Person", "name": joke.Author.Username, "url": s.cfg.SiteURL + "/user/" + url.PathEscape(joke.Author.ID)},
 		"interactionStatistic": map[string]any{"@type": "InteractionCounter", "interactionType": "https://schema.org/LikeAction", "userInteractionCount": joke.LikesCount},
-		"isPartOf":             map[string]any{"@type": "WebSite", "name": "Галактика юмора", "url": s.cfg.SiteURL},
+		"isPartOf":             map[string]any{"@id": s.cfg.SiteURL + "/#website"},
 	}
-	s.renderSEO(w, title, description, "/joke/"+url.PathEscape(joke.ID), []byte(body.String()), ld)
+	crumbs := [][2]string{{"Галактика юмора", "/"}, {"Все шутки", "/jokes"}, {joke.Cluster.Name, "/cluster/" + url.PathEscape(joke.Cluster.Slug)}, {"Шутка", "/joke/" + url.PathEscape(joke.ID)}}
+	s.renderSEO(w, title, description, "/joke/"+url.PathEscape(joke.ID), []byte(body.String()), s.pageGraph(ld, crumbs))
 }
 
 var rulesSSRContent = template.Must(template.New("rules-content").Parse(`<main style="max-width:900px;margin:0 auto;padding:32px 22px;color:#eee;font:16px/1.7 system-ui,sans-serif"><header><a href="/" style="color:#f3cf82;text-decoration:none">✦ Галактика юмора</a></header><h1>Правила сообщества JokeGalaxy</h1><p>JokeGalaxy — открытая галактика юмора: шутки публикуют сами пользователи. Публикуя шутку, вы подтверждаете, что прочитали эти правила и соглашаетесь с ними.</p><h2>Что публиковать нельзя</h2><ul><li>Травля и угрозы: оскорбления и унижение конкретного человека или группы людей.</li><li>Персональные данные других людей: адреса, телефоны, документы и переписка без согласия.</li><li>Клевета: обвинения в преступлениях без публичных подтверждений.</li><li>Спам и реклама: ссылки на сторонние сервисы, накрутка и схемы заработка.</li><li>Чужие тексты: монологи и переводы без прав и указания автора.</li><li>Запрещённые материалы: призывы к насилию, инструкции по оружию и наркотикам, всё, что запрещено законом.</li></ul><h2>Пометка 18+</h2><p>Шутки на взрослые темы отмечайте при публикации как «18+ · для взрослых». Пометка скрывает шутку от пользователей младше 18 лет, чей возраст известен по дате рождения.</p><h2>Модерация и жалобы</h2><p>Администратор может отредактировать, снять пометку или удалить публикацию, которая нарушает правила. О нарушении сообщите на {{.Email}} и укажите ссылку или номер шутки.</p><h2>Авторские права</h2><p>Права на опубликованную шутку остаются у автора. Публикуя текст, вы разрешаете JokeGalaxy показывать его в ленте, поиске и на карте шуток. Точная копия уже опубликованного текста отклоняется автоматически.</p><p>Редакция от 27 ноября 2026 года. <a href="/offer">Публичная оферта</a> · <a href="/requisites">Реквизиты и контакты</a> · <a href="/">На главную</a></p></main>`))
+
+// siteGraph is the site-wide schema.org description. Google reads it to build
+// sitelinks and the search box in the knowledge panel; the SearchAction points
+// at the real query format of the home page.
+func (s *Server) siteGraph(language string) map[string]any {
+	return map[string]any{
+		"@context": "https://schema.org",
+		"@type":    "WebSite",
+		"@id":      s.cfg.SiteURL + "/#website",
+		"name":     "Галактика юмора",
+		"alternateName": "JokeGalaxy",
+		"url":      s.cfg.SiteURL + "/",
+		"inLanguage": language,
+		"publisher": map[string]any{"@type": "Organization", "name": "Галактика юмора", "url": s.cfg.SiteURL + "/", "logo": map[string]any{"@type": "ImageObject", "url": s.cfg.SiteURL + "/icon-512.png"}},
+		"potentialAction": map[string]any{
+			"@type":       "SearchAction",
+			"target":      map[string]any{"@type": "EntryPoint", "urlTemplate": s.cfg.SiteURL + "/?q={search_term_string}"},
+			"query-input": "required name=search_term_string",
+		},
+	}
+}
+
+// breadcrumbGraph builds a BreadcrumbList for one page: home, section, page.
+func (s *Server) breadcrumbGraph(crumbs [][2]string) map[string]any {
+	items := make([]any, 0, len(crumbs))
+	for index, crumb := range crumbs {
+		items = append(items, map[string]any{"@type": "ListItem", "position": index + 1, "name": crumb[0], "item": s.cfg.SiteURL + crumb[1]})
+	}
+	return map[string]any{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": items}
+}
+
+// pageGraph renders a page graph plus the site graph as @graph, so every
+// document states once what the site is and how the page fits into it.
+func (s *Server) pageGraph(page map[string]any, crumbs [][2]string) map[string]any {
+	graph := []any{page}
+	if len(crumbs) > 0 {
+		graph = append(graph, s.breadcrumbGraph(crumbs))
+	}
+	return map[string]any{"@context": "https://schema.org", "@graph": graph}
+}
 
 // renderNotFound answers unknown routes with a real 404 and noindex so the
 // crawler does not index an empty shell as a valid page.
@@ -175,7 +230,7 @@ func (s *Server) handleSSRRules(w http.ResponseWriter, r *http.Request) {
 	}
 	var body strings.Builder
 	_ = rulesSSRContent.Execute(&body, map[string]string{"Email": email})
-	s.renderSEO(w, "Правила сообщества — Галактика юмора", "Что можно публиковать в JokeGalaxy: запреты на травлю, персональные данные и спам, пометка 18+, модерация, жалобы и авторские права.", "/rules", []byte(body.String()), map[string]any{"@context": "https://schema.org", "@type": "WebPage", "name": "Правила сообщества", "url": s.cfg.SiteURL + "/rules", "inLanguage": "ru"})
+	s.renderSEO(w, "Правила сообщества — Галактика юмора", "Что можно публиковать в JokeGalaxy: запреты на травлю, персональные данные и спам, пометка 18+, модерация, жалобы и авторские права.", "/rules", []byte(body.String()), s.pageGraph(map[string]any{"@type": "WebPage", "name": "Правила сообщества", "url": s.cfg.SiteURL + "/rules", "inLanguage": "ru", "dateModified": legalStaticLastmod, "isPartOf": map[string]any{"@id": s.cfg.SiteURL + "/#website"}}, [][2]string{{"Галактика юмора", "/"}, {"Правила сообщества", "/rules"}}))
 }
 
 func (s *Server) handleSSRJokes(w http.ResponseWriter, r *http.Request) {
@@ -200,7 +255,7 @@ func (s *Server) handleSSRJokes(w http.ResponseWriter, r *http.Request) {
 	if page > 1 {
 		path = "/jokes?page=" + strconv.Itoa(page)
 	}
-	s.renderSEO(w, title+" — Галактика юмора", description, path, []byte(body.String()), map[string]any{"@context": "https://schema.org", "@type": "CollectionPage", "name": title, "url": s.cfg.SiteURL + path})
+	s.renderSEO(w, title+" — Галактика юмора", description, path, []byte(body.String()), s.pageGraph(map[string]any{"@type": "CollectionPage", "name": title, "url": s.cfg.SiteURL + path, "isPartOf": map[string]any{"@id": s.cfg.SiteURL + "/#website"}}, [][2]string{{"Галактика юмора", "/"}, {"Все шутки", "/jokes"}}))
 }
 
 func (s *Server) handleSSRCluster(w http.ResponseWriter, r *http.Request) {
@@ -230,7 +285,7 @@ func (s *Server) handleSSRCluster(w http.ResponseWriter, r *http.Request) {
 	_ = collectionSSRContent.Execute(&body, data)
 	path := "/cluster/" + url.PathEscape(slug)
 	// Canonical always points to the first page: page=2 is the same collection.
-	s.renderSEO(w, cluster.Name+" — русские шутки и каламбуры", data["Description"].(string), path, []byte(body.String()), map[string]any{"@context": "https://schema.org", "@type": "CollectionPage", "name": cluster.Name, "description": cluster.Description, "url": s.cfg.SiteURL + path})
+	s.renderSEO(w, cluster.Name+" — русские шутки и каламбуры", data["Description"].(string), path, []byte(body.String()), s.pageGraph(map[string]any{"@type": "CollectionPage", "name": cluster.Name, "description": cluster.Description, "url": s.cfg.SiteURL + path, "isPartOf": map[string]any{"@id": s.cfg.SiteURL + "/#website"}}, [][2]string{{"Галактика юмора", "/"}, {cluster.Name, path}}))
 }
 
 func (s *Server) handleSSRTag(w http.ResponseWriter, r *http.Request) {
@@ -254,7 +309,7 @@ func (s *Server) handleSSRTag(w http.ResponseWriter, r *http.Request) {
 	var body strings.Builder
 	_ = collectionSSRContent.Execute(&body, data)
 	path := "/tag/" + url.PathEscape(tag)
-	s.renderSEO(w, title+" — Галактика юмора", description, path, []byte(body.String()), map[string]any{"@context": "https://schema.org", "@type": "CollectionPage", "name": title, "description": description, "url": s.cfg.SiteURL + path})
+	s.renderSEO(w, title+" — Галактика юмора", description, path, []byte(body.String()), s.pageGraph(map[string]any{"@type": "CollectionPage", "name": title, "description": description, "url": s.cfg.SiteURL + path, "isPartOf": map[string]any{"@id": s.cfg.SiteURL + "/#website"}}, [][2]string{{"Галактика юмора", "/"}, {"Все шутки", "/jokes"}, {title, path}}))
 }
 
 func (s *Server) handleSSRUser(w http.ResponseWriter, r *http.Request) {
@@ -279,7 +334,7 @@ func (s *Server) handleSSRUser(w http.ResponseWriter, r *http.Request) {
 		description = user.Username + " публикует русские шутки, каламбуры и истории в Галактике юмора."
 	}
 	path := "/user/" + url.PathEscape(id)
-	s.renderSEO(w, title, description, path, []byte(body.String()), map[string]any{"@context": "https://schema.org", "@type": "ProfilePage", "mainEntity": map[string]any{"@type": "Person", "name": user.Username, "description": user.Bio, "url": s.cfg.SiteURL + path}})
+	s.renderSEO(w, title, description, path, []byte(body.String()), s.pageGraph(map[string]any{"@type": "ProfilePage", "mainEntity": map[string]any{"@type": "Person", "name": user.Username, "description": user.Bio, "url": s.cfg.SiteURL + path}, "isPartOf": map[string]any{"@id": s.cfg.SiteURL + "/#website"}}, [][2]string{{"Галактика юмора", "/"}, {user.Username, path}}))
 }
 
 func (s *Server) getPublicUser(ctx context.Context, rawID string) (User, bool) {
@@ -509,8 +564,15 @@ func (s *Server) handleSitemapChild(w http.ResponseWriter, r *http.Request) {
 		tags := s.popularTagList(1000000)
 		sort.Strings(tags)
 		start, end := sitemapPart(part, len(tags))
+		// A tag page changes when a joke with this tag is published, so the
+		// newest publication date is the honest lastmod instead of "today".
+		modified := s.newestTagDates()
 		for _, tag := range tags[start:end] {
-			add("/tag/"+url.PathEscape(tag), today)
+			date := today
+			if value, ok := modified[tag]; ok {
+				date = value
+			}
+			add("/tag/"+url.PathEscape(tag), date)
 		}
 	default:
 		http.NotFound(w, r)
@@ -522,6 +584,25 @@ func (s *Server) handleSitemapChild(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeSitemap(w, append([]byte(xml.Header), encoded...))
+}
+
+// newestTagDates maps every tag to the creation date of its newest public joke.
+func (s *Server) newestTagDates() map[string]string {
+	dates := map[string]string{}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, joke := range s.jokes {
+		if joke.IsAdult {
+			continue
+		}
+		day := joke.CreatedAt.UTC().Format("2006-01-02")
+		for _, tag := range joke.Triggers {
+			if current, ok := dates[tag]; !ok || day > current {
+				dates[tag] = day
+			}
+		}
+	}
+	return dates
 }
 
 func (s *Server) popularTagList(limit int) []string {
@@ -550,5 +631,7 @@ func (s *Server) popularTagList(limit int) []string {
 func (s *Server) handleRobots(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("Cache-Control", "public, max-age=3600")
-	_, _ = w.Write([]byte("User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /auth/\nDisallow: /admin\nSitemap: " + s.cfg.SiteURL + "/sitemap.xml\n"))
+	// "Disallow: /*?" keeps crawl budget for real pages: query URLs are search
+	// views of the same collection, and Google indexes them as duplicates.
+	_, _ = w.Write([]byte("User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /auth/\nDisallow: /admin\nDisallow: /*?\nSitemap: " + s.cfg.SiteURL + "/sitemap.xml\n"))
 }

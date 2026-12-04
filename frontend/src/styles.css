@@ -1155,3 +1155,11 @@ a { color: inherit; text-decoration: none; }
 .legal-page-static dd { margin: 0; color: #e2e0ee; font-size: 13px; }
 .seo-next-step { margin-top: 14px; color: #cfc9e6; }
 @media (max-width: 560px) { .legal-page-static dl > div { grid-template-columns: 1fr; gap: 2px; } }
+
+/* Numbered steps on /seo: readable on a phone, no dense paragraphs. */
+.seo-steps { display: grid; gap: 10px; margin: 13px 0 0; padding: 0; list-style: none; counter-reset: seo-step; }
+.seo-steps li { counter-increment: seo-step; display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 10px; color: #a5a8be; font-size: 12px; line-height: 1.7; }
+.seo-steps li::before { content: counter(seo-step); display: grid; place-items: center; width: 24px; height: 24px; border: 1px solid var(--line-bright); border-radius: 50%; color: var(--gold); font-size: 10px; font-weight: 700; }
+.seo-steps b { display: block; margin-bottom: 2px; color: #e8e5f3; font-size: 12.5px; }
+.seo-steps code { padding: 1px 5px; border-radius: 4px; background: rgba(255,255,255,.06); color: #ded7ef; font-size: 11px; overflow-wrap: anywhere; }
+.seo-steps a { color: var(--gold); text-decoration: underline; text-underline-offset: 2px; }

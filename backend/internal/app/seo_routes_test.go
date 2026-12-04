@@ -203,6 +203,70 @@ func TestVerificationMetaTagsComeFromEnvironment(t *testing.T) {
 	}
 }
 
+// Google treats /path/ and /path as different URLs; one permanent redirect
+// keeps a single canonical address per document.
+func TestTrailingSlashAndIndexHtmlRedirect(t *testing.T) {
+	server, _ := newSEOTestServer(t)
+	cases := map[string]string{
+		"/jokes/":          "/jokes",
+		"/rules/?x=1":      "/rules?x=1",
+		"/cluster/puns/":   "/cluster/puns",
+		"/index.html":      "/",
+	}
+	for path, want := range cases {
+		response := seoRequest(server, http.MethodGet, path)
+		if response.Code != http.StatusMovedPermanently {
+			t.Errorf("GET %s status = %d, want 301", path, response.Code)
+			continue
+		}
+		if got := response.Header().Get("Location"); got != want {
+			t.Errorf("GET %s redirects to %q, want %q", path, got, want)
+		}
+	}
+	// An unknown address still answers 404 instead of redirecting into a dead end.
+	if response := seoRequest(server, http.MethodGet, "/not-a-page/"); response.Code != http.StatusNotFound {
+		t.Errorf("GET /not-a-page/ status = %d, want 404", response.Code)
+	}
+}
+
+// The site graph on "/" is what Google uses for sitelinks and the search box.
+func TestHomePageDescribesSiteForSearchEngines(t *testing.T) {
+	server, _ := newSEOTestServer(t)
+	body := seoRequest(server, http.MethodGet, "/").Body.String()
+	for _, want := range []string{`id="site-config"`, `"@type":"WebSite"`, `"@type":"SearchAction"`, `"query-input":"required name=search_term_string"`, `"@id":"https://jokegalaxy.ru/#website"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("GET / missing %q in the site graph", want)
+		}
+	}
+	if strings.Contains(seoRequest(server, http.MethodGet, "/jokes").Body.String(), `id="site-config"`) {
+		t.Error("the site graph belongs to the home page only")
+	}
+}
+
+func TestPagesCarryBreadcrumbs(t *testing.T) {
+	server, _ := newSEOTestServer(t)
+	joke := Joke{ID: "9", Text: "Шутка про хлебные крошки", Triggers: []string{"навигация"}, Cluster: Cluster{Slug: "it", Name: "IT"}, Author: Author{ID: "1", Username: "tester"}}
+	server.cacheJoke(joke)
+	for _, path := range []string{"/joke/9", "/jokes", "/cluster/it"} {
+		body := seoRequest(server, http.MethodGet, path).Body.String()
+		if !strings.Contains(body, `"@type":"BreadcrumbList"`) {
+			t.Errorf("GET %s missing BreadcrumbList", path)
+		}
+	}
+	payments := seoRequest(server, http.MethodGet, "/payments").Body.String()
+	if !strings.Contains(payments, `"dateModified":"2026-11-27"`) {
+		t.Error("GET /payments should expose the document revision date")
+	}
+}
+
+func TestRobotsKeepsQueryUrlsOutOfTheCrawl(t *testing.T) {
+	server, _ := newSEOTestServer(t)
+	body := seoRequest(server, http.MethodGet, "/robots.txt").Body.String()
+	if !strings.Contains(body, "Disallow: /*?") || !strings.Contains(body, "Sitemap: https://jokegalaxy.ru/sitemap.xml") {
+		t.Errorf("robots.txt must block query duplicates and point at the sitemap, got: %s", body)
+	}
+}
+
 func TestAdminSEORoutesRequireAdministrator(t *testing.T) {
 	server, _ := newSEOTestServer(t)
 	if response := seoRequest(server, http.MethodGet, "/api/admin/seo"); response.Code != http.StatusUnauthorized && response.Code != http.StatusForbidden {

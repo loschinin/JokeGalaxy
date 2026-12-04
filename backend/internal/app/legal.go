@@ -157,8 +157,12 @@ func sellerConfigScript(seller sellerInfo) template.HTML {
 func (s *Server) renderLegalStaticPage(w http.ResponseWriter, page legalStaticPage, jsonldType string) {
 	var body strings.Builder
 	_ = legalStaticTemplate.Execute(&body, map[string]any{"Title": page.H1, "Lead": page.Lead, "Body": page.Body})
-	jsonld := map[string]any{"@context": "https://schema.org", "@type": jsonldType, "name": page.H1, "url": s.cfg.SiteURL + page.Path, "inLanguage": "ru"}
-	s.renderSEOWithConfig(w, page.Title, page.Description, page.Path, []byte(body.String()), jsonld, sellerConfigScript(currentSeller()))
+	jsonld := map[string]any{
+		"@type": jsonldType, "name": page.H1, "url": s.cfg.SiteURL + page.Path, "inLanguage": "ru",
+		"dateModified": legalStaticLastmod, "isPartOf": map[string]any{"@id": s.cfg.SiteURL + "/#website"},
+	}
+	graph := s.pageGraph(jsonld, [][2]string{{"Галактика юмора", "/"}, {page.H1, page.Path}})
+	s.renderSEOWithConfig(w, page.Title, page.Description, page.Path, []byte(body.String()), graph, sellerConfigScript(currentSeller()))
 }
 
 // renderSEOWithConfig is renderSEO plus an extra JSON block in the document.
