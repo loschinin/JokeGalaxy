@@ -37,6 +37,11 @@ type Config struct {
 	FrontendDist         string
 	// IndexNowKey enables instant indexing notifications. When it is empty, pings are skipped.
 	IndexNowKey          string
+	// YandexVerification and GoogleVerification hold the tokens from Yandex
+	// Webmaster and Google Search Console. They are rendered as verification
+	// meta tags, so no HTML file has to be committed to the repository.
+	YandexVerification   string
+	GoogleVerification   string
 }
 
 type Server struct {
@@ -96,6 +101,8 @@ func NewFromEnv() (*Server, error) {
 		SiteURL: siteURL,
 		FrontendDist: os.Getenv("FRONTEND_DIST"),
 		IndexNowKey: os.Getenv("INDEXNOW_KEY"),
+		YandexVerification: strings.TrimSpace(os.Getenv("YANDEX_VERIFICATION")),
+		GoogleVerification: strings.TrimSpace(os.Getenv("GOOGLE_VERIFICATION")),
 	}
 	return New(config)
 }

@@ -49,6 +49,8 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("PATCH /api/admin/jokes/{id}", s.handleAdminUpdateJoke)
 	mux.HandleFunc("DELETE /api/admin/jokes/{id}", s.handleAdminDeleteJoke)
 	mux.HandleFunc("GET /api/admin/payments", s.handleAdminPayments)
+	mux.HandleFunc("GET /api/admin/seo", s.handleAdminSEO)
+	mux.HandleFunc("POST /api/admin/indexnow", s.handleAdminPingIndexNow)
 
 	mux.HandleFunc("GET /auth/yandex/login", s.yandexLogin)
 	mux.HandleFunc("GET /auth/yandex/callback", s.yandexCallback)
@@ -164,6 +166,9 @@ func (s *Server) handleHomeSPA(w http.ResponseWriter, r *http.Request) {
 	var body strings.Builder
 	if err := homeSSRContent.Execute(&body, s.homeSSRData()); err != nil { s.handleSPA(w, r); return }
 	page := strings.Replace(string(content), `<div id="root"></div>`, `<div id="seo-prerender">`+body.String()+`</div><div id="root"></div>`, 1)
+	if tags := string(s.verificationTags()); tags != "" {
+		page = strings.Replace(page, "</head>", tags+"</head>", 1)
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
 	_, _ = w.Write([]byte(page))

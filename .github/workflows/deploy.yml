@@ -189,6 +189,8 @@ jobs:
           YOOKASSA_SHOP_ID: ${{ secrets.YOOKASSA_SHOP_ID }}
           YOOKASSA_SECRET_KEY: ${{ secrets.YOOKASSA_SECRET_KEY }}
           INDEXNOW_KEY: ${{ secrets.INDEXNOW_KEY }}
+          YANDEX_VERIFICATION: ${{ secrets.YANDEX_VERIFICATION }}
+          GOOGLE_VERIFICATION: ${{ secrets.GOOGLE_VERIFICATION }}
         shell: bash
         run: |
           set -euo pipefail
@@ -220,6 +222,8 @@ jobs:
               "YANDEX_API_KEY",
               "DEEPSEEK_API_KEY",
               "INDEXNOW_KEY",
+              "YANDEX_VERIFICATION",
+              "GOOGLE_VERIFICATION",
               "YOOKASSA_SHOP_ID",
               "YOOKASSA_SECRET_KEY",
           )

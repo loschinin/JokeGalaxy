@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
+	"html"
 	"html/template"
 	"net/http"
 	"net/url"
@@ -32,6 +33,8 @@ type seoPageData struct {
 	Styles      template.HTML
 	Scripts     template.HTML
 	JSONLD      template.JS
+	// Verification carries search-engine ownership meta tags.
+	Verification template.HTML
 }
 
 var seoPageTemplate = template.Must(template.New("seo").Parse(`<!doctype html>
@@ -40,7 +43,7 @@ var seoPageTemplate = template.Must(template.New("seo").Parse(`<!doctype html>
 <meta property="og:type" content="article"><meta property="og:locale" content="ru_RU"><meta property="og:title" content="{{.Title}}"><meta property="og:description" content="{{.Description}}"><meta property="og:url" content="{{.Canonical}}"><meta property="og:site_name" content="Галактика юмора"><meta property="og:image" content="{{.Image}}">
 <meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="{{.Title}}"><meta name="twitter:description" content="{{.Description}}"><meta name="twitter:image" content="{{.Image}}">
 <link rel="icon" type="image/svg+xml" href="/icon.svg"><link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png"><meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
-<link rel="manifest" href="/manifest.json">{{.Styles}}<script type="application/ld+json">{{.JSONLD}}</script></head>
+<link rel="manifest" href="/manifest.json">{{.Styles}}{{.Verification}}<script type="application/ld+json">{{.JSONLD}}</script></head>
 <body><div id="seo-prerender">{{.Content}}</div><div id="root"></div>{{.Scripts}}</body></html>`))
 
 var jokeSSRContent = template.Must(template.New("joke-content").Funcs(template.FuncMap{"urlquery": url.QueryEscape}).Parse(`<main style="max-width:920px;margin:0 auto;padding:32px 22px;color:#eee;font:16px/1.7 system-ui,sans-serif"><header style="display:flex;align-items:center;gap:10px;margin-bottom:28px"><a href="/" style="color:#f3cf82;text-decoration:none">✦ Галактика юмора</a><span style="color:#788">/</span><a href="/cluster/{{.Joke.Cluster.Slug}}" style="color:#aaa;text-decoration:none">{{.Joke.Cluster.Name}}</a></header><article>{{if .Joke.IsAdult}}<p><strong style="color:#ff9aaf">18+ · Для взрослых</strong></p>{{end}}<h1 style="font-size:clamp(28px,5vw,48px);line-height:1.35">{{.Joke.Text}}</h1><p>Опубликовано: <a href="/user/{{.Joke.Author.ID}}" style="color:#c0aaff">{{.Joke.Author.Username}}</a> · {{.Joke.LikesCount}} оценок</p><p>Кластер: <a href="/cluster/{{.Joke.Cluster.Slug}}" style="color:{{.Joke.Cluster.Color}}">{{.Joke.Cluster.Name}}</a></p><h2>Смысловые триггеры</h2><p>{{range $i, $tag := .Joke.Triggers}}{{if $i}} · {{end}}<a href="/tag/{{urlquery $tag}}" style="color:#b9a8ff">#{{$tag}}</a>{{end}}</p></article><section><h2>Похожие шутки</h2><ul>{{range .Similar}}<li>{{if .IsAdult}}<strong style="color:#ff9aaf">18+ · Для взрослых</strong> {{end}}<a href="/joke/{{.ID}}">{{.Text}}</a> <small>— {{.Cluster.Name}}</small></li>{{else}}<li>Похожие шутки скоро появятся.</li>{{end}}</ul></section><nav><a href="/cluster/{{.Joke.Cluster.Slug}}">Ещё из этого кластера</a> · <a href="/">Открыть интерактивную галактику</a></nav></main>`))
@@ -60,6 +63,20 @@ func (s *Server) pageAssets() (template.HTML, template.HTML) {
 	return template.HTML(strings.Join(styles, "")), template.HTML(strings.Join(scripts, ""))
 }
 
+// verificationTags renders site-ownership meta tags for Yandex Webmaster and
+// Google Search Console. Tokens come from environment variables, so the
+// repository stays free of per-site confirmation files.
+func (s *Server) verificationTags() template.HTML {
+	var tags []string
+	if token := s.cfg.YandexVerification; token != "" {
+		tags = append(tags, `<meta name="yandex-verification" content="`+html.EscapeString(token)+`">`)
+	}
+	if token := s.cfg.GoogleVerification; token != "" {
+		tags = append(tags, `<meta name="google-site-verification" content="`+html.EscapeString(token)+`">`)
+	}
+	return template.HTML(strings.Join(tags, ""))
+}
+
 func (s *Server) renderSEO(w http.ResponseWriter, title, description, path string, content []byte, jsonld any) {
 	var body template.HTML
 	if len(content) == 0 {
@@ -74,7 +91,7 @@ func (s *Server) renderSEO(w http.ResponseWriter, title, description, path strin
 			structured = template.JS(bytes)
 		}
 	}
-	data := seoPageData{Title: title, Description: description, Canonical: s.cfg.SiteURL + path, Image: s.cfg.SiteURL + "/og-default.png", Content: body, Styles: styles, Scripts: scripts, JSONLD: structured}
+	data := seoPageData{Title: title, Description: description, Canonical: s.cfg.SiteURL + path, Image: s.cfg.SiteURL + "/og-default.png", Content: body, Styles: styles, Scripts: scripts, JSONLD: structured, Verification: s.verificationTags()}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	// Pages depend on the viewer: adult jokes are filtered by session cookie,
 	// so shared caches must not store them.
@@ -143,7 +160,7 @@ func (s *Server) renderNotFound(w http.ResponseWriter, r *http.Request) {
 		Title: "Страница не найдена — Галактика юмора", Description: "Такой страницы нет. Вернитесь в галактику шуток.",
 		Canonical: s.cfg.SiteURL + "/", Image: s.cfg.SiteURL + "/og-default.png",
 		Content: template.HTML(`<main style="max-width:900px;margin:0 auto;padding:40px;color:#eee;font:16px system-ui"><a href="/" style="color:#f3cf82;text-decoration:none">✦ Галактика юмора</a><h1>Страница не найдена</h1><p>Возможно, ссылка устарела. <a href="/jokes">Смотреть все шутки</a> или <a href="/">открыть галактику</a>.</p></main>`),
-		Styles:  s.pageAssetsStylesOnly(),
+		Styles:  s.pageAssetsStylesOnly(), Verification: s.verificationTags(),
 	})
 }
 

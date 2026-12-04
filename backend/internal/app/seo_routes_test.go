@@ -125,3 +125,34 @@ func TestIndexNowKeyFileIsServedWhenConfigured(t *testing.T) {
 		t.Errorf("GET /other.txt status = %d, want 404", other.Code)
 	}
 }
+
+func TestVerificationMetaTagsComeFromEnvironment(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte(`<!doctype html><html><head></head><body><div id="root"></div></body></html>`), 0o600); err != nil {
+		t.Fatalf("write index.html: %v", err)
+	}
+	server, err := New(Config{SiteURL: "https://jokegalaxy.ru", FrontendDist: dir, YandexVerification: "ya-token", GoogleVerification: "go-token"})
+	if err != nil {
+		t.Fatalf("New() error = %v", err)
+	}
+	t.Cleanup(server.Close)
+	for _, path := range []string{"/", "/jokes", "/rules"} {
+		body := seoRequest(server, http.MethodGet, path).Body.String()
+		if !strings.Contains(body, `name="yandex-verification" content="ya-token"`) {
+			t.Errorf("GET %s missing Yandex verification tag", path)
+		}
+		if !strings.Contains(body, `name="google-site-verification" content="go-token"`) {
+			t.Errorf("GET %s missing Google verification tag", path)
+		}
+	}
+}
+
+func TestAdminSEORoutesRequireAdministrator(t *testing.T) {
+	server, _ := newSEOTestServer(t)
+	if response := seoRequest(server, http.MethodGet, "/api/admin/seo"); response.Code != http.StatusUnauthorized && response.Code != http.StatusForbidden {
+		t.Errorf("GET /api/admin/seo status = %d, want 401/403", response.Code)
+	}
+	if response := seoRequest(server, http.MethodPost, "/api/admin/indexnow"); response.Code != http.StatusUnauthorized && response.Code != http.StatusForbidden {
+		t.Errorf("POST /api/admin/indexnow status = %d, want 401/403", response.Code)
+	}
+}
