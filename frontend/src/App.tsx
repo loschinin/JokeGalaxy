@@ -681,6 +681,7 @@ function App() {
   }, [visibleJokes, clusterFilters, activeTriggers, onlyMine, page, profileId, sortMode, currentUser]);
 
   useEffect(() => { setVisibleCount(8); }, [page, clusterFilters, activeTriggers, onlyMine, sortMode, submittedQuery]);
+
   useEffect(() => {
     if (page !== 'home' && page !== 'favorites' && page !== 'profile') return;
     const element = sentinelRef.current;
@@ -793,6 +794,64 @@ function App() {
     return visibleJokes.find((joke) => joke.author.id === profileId)?.author ?? null;
   }, [profileId, visibleJokes, currentUser, publicProfile]);
   const detailJoke = visibleJokes.find((joke) => joke.id === detailId) ?? null;
+
+  // Keep the document title and meta description in sync with SPA navigation:
+  // crawlers read the server-rendered documents, while browsers and previews
+  // show the title of the page the visitor actually opened.
+  useEffect(() => {
+    const cluster = clusterFilters.length === 1 ? clusters.find((item) => item.slug === clusterFilters[0]) : undefined;
+    const clusterPage = window.location.pathname.startsWith('/cluster/') ? cluster : undefined;
+    const titles: Record<string, string> = {
+      home: submittedQuery ? `Поиск: ${submittedQuery} — Галактика юмора` : 'Галактика юмора — русские шутки, каламбуры и стендап',
+      standup: 'Студия стендапа — Галактика юмора',
+      favorites: 'Избранное — Галактика юмора',
+      profile: currentProfile ? `${currentProfile.username} — профиль в Галактике юмора` : 'Профиль — Галактика юмора',
+      detail: detailJoke ? `${detailJoke.text.split('\n')[0].slice(0, 70)} — Галактика юмора` : 'Шутка — Галактика юмора',
+      admin: 'Панель редакции — Галактика юмора',
+    };
+    const descriptions: Record<string, string> = {
+      home: 'Галактика шуток: ищите юмор по словам и смыслу, исследуйте кластеры и создавайте стендап из своих историй.',
+      standup: 'Соберите стендап-монолог из своих историй и шуток Галактики юмора.',
+      favorites: 'Шутки, сохранённые в избранное в Галактике юмора.',
+      profile: 'Публичный профиль автора шуток в Галактике юмора.',
+      detail: 'Шутка из Галактики юмора: оценка, автор, кластер и похожие публикации.',
+      admin: 'Панель редакции JokeGalaxy.',
+    };
+    const legalTitles: Record<string, string> = { payments: 'Тарифы и оплата — Галактика юмора', offer: 'Публичная оферта — Галактика юмора', requisites: 'Реквизиты и контакты — Галактика юмора', rules: 'Правила сообщества — Галактика юмора' };
+    const legalDescriptions: Record<string, string> = {
+      payments: 'Тарифы и порядок получения цифровых генераций стендапа в JokeGalaxy.',
+      offer: 'Условия покупки цифровых генераций для Студии стендапа JokeGalaxy.',
+      requisites: 'Реквизиты исполнителя и контакты поддержки JokeGalaxy.',
+      rules: 'Что можно публиковать в JokeGalaxy: запреты, пометка 18+, модерация, жалобы и авторские права.',
+    };
+    const title = page === 'legal' ? legalTitles[legalPage] : clusterPage ? `${clusterPage.name} — русские шутки и каламбуры` : titles[page] ?? titles.home;
+    const description = page === 'legal' ? legalDescriptions[legalPage] : clusterPage ? `Русские шутки на тему «${clusterPage.name}»: ${clusterPage.description}` : descriptions[page] ?? descriptions.home;
+    document.title = title;
+    const setMeta = (selector: string, create: () => HTMLMetaElement, attr: 'name' | 'property', key: string, value: string) => {
+      let element = document.head.querySelector<HTMLMetaElement>(selector);
+      if (!element) { element = create(); element.setAttribute(attr, key); document.head.appendChild(element); }
+      element.setAttribute('content', value);
+    };
+    const meta = () => document.createElement('meta');
+    setMeta('meta[name="description"]', meta, 'name', 'description', description);
+    setMeta('meta[property="og:title"]', meta, 'property', 'og:title', title);
+    setMeta('meta[property="og:description"]', meta, 'property', 'og:description', description);
+    setMeta('meta[property="og:url"]', meta, 'property', 'og:url', window.location.href);
+    setMeta('meta[property="og:type"]', meta, 'property', 'og:type', page === 'detail' ? 'article' : 'website');
+    setMeta('meta[name="twitter:title"]', meta, 'name', 'twitter:title', title);
+    setMeta('meta[name="twitter:description"]', meta, 'name', 'twitter:description', description);
+    // Private sections stay out of the index; public ones are explicitly welcome.
+    const privatePage = page === 'admin' || page === 'favorites' || (page === 'profile' && profileId === 'me') || (page === 'profile' && !currentProfile);
+    const robots = document.head.querySelector<HTMLMetaElement>('meta[name="robots"]');
+    if (privatePage) {
+      if (!robots) { const element = document.createElement('meta'); element.setAttribute('name', 'robots'); element.setAttribute('content', 'noindex, nofollow'); document.head.appendChild(element); }
+      else robots.setAttribute('content', 'noindex, nofollow');
+    } else if (robots) { robots.remove(); }
+    const canonical = document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+    if (!canonical) { const element = document.createElement('link'); element.rel = 'canonical'; document.head.appendChild(element); }
+    const canonicalPath = page === 'legal' ? `/${legalPage}` : clusterPage ? `/cluster/${clusterPage.slug}` : page === 'home' ? '/' : window.location.pathname;
+    document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]')?.setAttribute('href', `${window.location.origin}${canonicalPath}`);
+  }, [page, legalPage, submittedQuery, detailJoke, currentProfile, profileId, clusterFilters]);
   const detailJokeLoaded = detailJoke !== null;
   useEffect(() => {
     if (page !== 'detail') return;
@@ -907,6 +966,7 @@ function App() {
             <a href="/offer">Оферта</a>
             <a href="/requisites">Реквизиты</a>
             <a href="/rules">Правила сообщества</a>
+            <a href="/jokes">Все шутки</a>
           </nav>
           <span className="app-footer-meta">Собрано с <span className="footer-heart">♥</span> и самоиронией</span>
           <button onClick={() => { setOnboardingStep(0); setShowOnboarding(true); }}>Как это работает?</button>

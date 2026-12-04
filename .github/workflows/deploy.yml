@@ -188,6 +188,7 @@ jobs:
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           YOOKASSA_SHOP_ID: ${{ secrets.YOOKASSA_SHOP_ID }}
           YOOKASSA_SECRET_KEY: ${{ secrets.YOOKASSA_SECRET_KEY }}
+          INDEXNOW_KEY: ${{ secrets.INDEXNOW_KEY }}
         shell: bash
         run: |
           set -euo pipefail
@@ -218,6 +219,7 @@ jobs:
               "YANDEX_FOLDER_ID",
               "YANDEX_API_KEY",
               "DEEPSEEK_API_KEY",
+              "INDEXNOW_KEY",
               "YOOKASSA_SHOP_ID",
               "YOOKASSA_SECRET_KEY",
           )

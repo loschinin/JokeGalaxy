@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"net/url"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -246,6 +247,10 @@ func (s *Server) handleCreateJoke(w http.ResponseWriter, r *http.Request) {
 	s.cacheJoke(joke)
 	s.initializePCABasis()
 	s.startMissingEmbeddingReindex()
+	// Tell search engines about the new joke, its author and the topic pages.
+	paths := []string{"/joke/" + joke.ID, "/cluster/" + url.PathEscape(joke.Cluster.Slug), "/user/" + url.PathEscape(joke.Author.ID)}
+	for _, tag := range joke.Triggers { paths = append(paths, "/tag/"+url.PathEscape(tag)) }
+	s.notifyIndexNow(paths...)
 	writeJSON(w, http.StatusCreated, joke)
 }
 

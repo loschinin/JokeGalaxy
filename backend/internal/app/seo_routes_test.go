@@ -1,0 +1,127 @@
+package app
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func newSEOTestServer(t *testing.T) (*Server, string) {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte(`<!doctype html><html lang="ru"><head><title>Галактика юмора</title></head><body><div id="root"></div></body></html>`), 0o600); err != nil {
+		t.Fatalf("write index.html: %v", err)
+	}
+	server, err := New(Config{SiteURL: "https://jokegalaxy.ru", FrontendDist: dir})
+	if err != nil {
+		t.Fatalf("New() error = %v", err)
+	}
+	t.Cleanup(server.Close)
+	return server, dir
+}
+
+func seoRequest(server *Server, method, path string) *httptest.ResponseRecorder {
+	recorder := httptest.NewRecorder()
+	server.Handler().ServeHTTP(recorder, httptest.NewRequest(method, path, nil))
+	return recorder
+}
+
+func TestHomePageRendersCrawlableContent(t *testing.T) {
+	server, _ := newSEOTestServer(t)
+	response := seoRequest(server, http.MethodGet, "/")
+	if response.Code != http.StatusOK {
+		t.Fatalf("GET / status = %d, want 200", response.Code)
+	}
+	body := response.Body.String()
+	for _, want := range []string{`id="seo-prerender"`, "Галактика юмора — русские шутки", "/cluster/puns", "/jokes", "/rules"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("GET / body missing %q", want)
+		}
+	}
+	if !strings.Contains(body, `<div id="root"></div>`) {
+		t.Error("GET / must keep the React mount point")
+	}
+}
+
+func TestUnknownRouteReturnsNoindex404(t *testing.T) {
+	server, _ := newSEOTestServer(t)
+	response := seoRequest(server, http.MethodGet, "/definitely-not-a-page")
+	if response.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404", response.Code)
+	}
+	if got := response.Header().Get("X-Robots-Tag"); !strings.Contains(got, "noindex") {
+		t.Errorf("X-Robots-Tag = %q, want noindex", got)
+	}
+	if !strings.Contains(response.Body.String(), "Страница не найдена") {
+		t.Error("404 page should explain the error to the visitor")
+	}
+}
+
+func TestKnownClientRoutesStillServeTheApp(t *testing.T) {
+	server, _ := newSEOTestServer(t)
+	for _, path := range []string{"/standup", "/favorites", "/user/me", "/payments", "/offer", "/requisites"} {
+		response := seoRequest(server, http.MethodGet, path)
+		if response.Code != http.StatusOK {
+			t.Errorf("GET %s status = %d, want 200", path, response.Code)
+		}
+	}
+}
+
+func TestSitemapIndexListsChildMaps(t *testing.T) {
+	server, _ := newSEOTestServer(t)
+	index := seoRequest(server, http.MethodGet, "/sitemap.xml").Body.String()
+	for _, want := range []string{"<sitemapindex", "/sitemap-static.xml", "/sitemap-jokes-1.xml", "/sitemap-users-1.xml", "/sitemap-tags-1.xml"} {
+		if !strings.Contains(index, want) {
+			t.Errorf("/sitemap.xml missing %q", want)
+		}
+	}
+	static := seoRequest(server, http.MethodGet, "/sitemap-static.xml").Body.String()
+	if !strings.Contains(static, "<urlset") || !strings.Contains(static, "/jokes") || !strings.Contains(static, "/rules") {
+		t.Errorf("/sitemap-static.xml unexpected body: %s", static)
+	}
+	if response := seoRequest(server, http.MethodGet, "/sitemap-unknown-1.xml"); response.Code != http.StatusNotFound {
+		t.Errorf("unknown child sitemap status = %d, want 404", response.Code)
+	}
+}
+
+func TestJokeAndRulesPagesExposeStructuredData(t *testing.T) {
+	server, _ := newSEOTestServer(t)
+	joke := Joke{ID: "7", Text: "Шутка про сервер, который ушёл в отпуск", Triggers: []string{"сервер"}, Cluster: Cluster{Slug: "it", Name: "IT"}, Author: Author{ID: "1", Username: "tester"}}
+	server.cacheJoke(joke)
+	response := seoRequest(server, http.MethodGet, "/joke/7")
+	if response.Code != http.StatusOK {
+		t.Fatalf("GET /joke/7 status = %d, want 200", response.Code)
+	}
+	body := response.Body.String()
+	for _, want := range []string{"application/ld+json", "SocialMediaPosting", "og:image", "twitter:card", `rel="canonical" href="https://jokegalaxy.ru/joke/7"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("GET /joke/7 missing %q", want)
+		}
+	}
+	rules := seoRequest(server, http.MethodGet, "/rules").Body.String()
+	if !strings.Contains(rules, "Правила сообщества JokeGalaxy") || !strings.Contains(rules, "Что публиковать нельзя") {
+		t.Error("GET /rules should be server-rendered with the rules text")
+	}
+}
+
+func TestIndexNowKeyFileIsServedWhenConfigured(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte(`<!doctype html><html><body><div id="root"></div></body></html>`), 0o600); err != nil {
+		t.Fatalf("write index.html: %v", err)
+	}
+	server, err := New(Config{SiteURL: "https://jokegalaxy.ru", FrontendDist: dir, IndexNowKey: "abc123"})
+	if err != nil {
+		t.Fatalf("New() error = %v", err)
+	}
+	t.Cleanup(server.Close)
+	response := seoRequest(server, http.MethodGet, "/abc123.txt")
+	if response.Code != http.StatusOK || strings.TrimSpace(response.Body.String()) != "abc123" {
+		t.Fatalf("GET /abc123.txt = %d %q, want 200 abc123", response.Code, response.Body.String())
+	}
+	if other := seoRequest(server, http.MethodGet, "/other.txt"); other.Code != http.StatusNotFound {
+		t.Errorf("GET /other.txt status = %d, want 404", other.Code)
+	}
+}

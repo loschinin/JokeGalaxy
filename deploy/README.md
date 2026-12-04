@@ -30,6 +30,11 @@ Workflow также отправляет `backend/migrations/001_init.sql`: back
 - `YANDEX_FOLDER_ID`, `YANDEX_API_KEY` — embeddings и смысловой поиск.
 - `DEEPSEEK_API_KEY` — AI-анализ и SSE-генерация стендап-монолога.
 - `YOOKASSA_SHOP_ID`, `YOOKASSA_SECRET_KEY` — платежи и проверка уведомлений ЮKassa через API.
+- `INDEXNOW_KEY` — необязательный ключ IndexNow (32+ символа, например `openssl rand -hex 16`): backend уведомляет Яндекс и Bing о новых и изменённых шутках и отдаёт ключ по адресу `https://jokegalaxy.ru/{INDEXNOW_KEY}.txt`. Без переменной пинги просто не отправляются.
+
+### Подтверждение прав в поисковиках
+
+Файлы, которые выдают Яндекс Вебмастер и Google Search Console (`yandex_<hash>.html`, `google<hash>.html`), положите в `frontend/public/` и задеплойте: сервер отдаёт их из сборки по точному имени, дополнительная настройка nginx не нужна. Карта сайта — `https://jokegalaxy.ru/sitemap.xml` (индекс дочерних карт).
 
 ### URL уведомлений ЮKassa
 
