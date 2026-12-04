@@ -217,7 +217,7 @@ function App() {
   const [page, setPage] = useState<'home' | 'standup' | 'favorites' | 'profile' | 'detail' | 'admin' | 'legal' | 'seo'>('home');
   const [legalPage, setLegalPage] = useState<LegalPageKind>('payments');
   // Real deployed origin from the server; the placeholder is only for local SPA runs.
-  const [siteUrl, setSiteUrl] = useState('https://jokegalaxy.ru');
+  const [siteUrl, setSiteUrl] = useState(`${window.location.protocol}//${window.location.host}`);
   const [profileId, setProfileId] = useState('me');
   const [detailId, setDetailId] = useState('');
   const [allJokes, setAllJokes] = useState<Joke[]>([]);

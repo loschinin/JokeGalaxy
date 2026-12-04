@@ -259,6 +259,33 @@ func TestPagesCarryBreadcrumbs(t *testing.T) {
 	}
 }
 
+// Client-side sections have no server document, so the shell must not keep the
+// home canonical and title: Google would treat them as duplicates of "/".
+func TestClientSectionsDoNotClaimTheHomePage(t *testing.T) {
+	server, _ := newSEOTestServer(t)
+	private := map[string]string{"/favorites": "Избранное", "/user/me": "", "/seo": ""}
+	for path := range private {
+		response := seoRequest(server, http.MethodGet, path)
+		body := response.Body.String()
+		if !strings.Contains(body, `rel="canonical" href="https://jokegalaxy.ru`+path+`"`) {
+			t.Errorf("GET %s must point canonical to itself", path)
+		}
+		if !strings.Contains(body, `name="robots" content="noindex, nofollow"`) {
+			t.Errorf("GET %s must stay out of the index", path)
+		}
+		if got := response.Header().Get("X-Robots-Tag"); !strings.Contains(got, "noindex") {
+			t.Errorf("GET %s X-Robots-Tag = %q, want noindex", path, got)
+		}
+	}
+	standup := seoRequest(server, http.MethodGet, "/standup").Body.String()
+	if !strings.Contains(standup, `<title>Студия стендапа — Галактика юмора</title>`) {
+		t.Error("GET /standup must carry its own title")
+	}
+	if !strings.Contains(standup, `rel="canonical" href="https://jokegalaxy.ru/standup"`) || !strings.Contains(standup, "index, follow") {
+		t.Error("GET /standup is public and must be indexable under its own address")
+	}
+}
+
 func TestRobotsKeepsQueryUrlsOutOfTheCrawl(t *testing.T) {
 	server, _ := newSEOTestServer(t)
 	body := seoRequest(server, http.MethodGet, "/robots.txt").Body.String()
