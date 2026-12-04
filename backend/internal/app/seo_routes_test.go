@@ -136,7 +136,7 @@ func TestVerificationMetaTagsComeFromEnvironment(t *testing.T) {
 		t.Fatalf("New() error = %v", err)
 	}
 	t.Cleanup(server.Close)
-	for _, path := range []string{"/", "/jokes", "/rules", "/standup", "/favorites", "/user/me", "/payments"} {
+	for _, path := range []string{"/", "/jokes", "/rules", "/standup", "/favorites", "/user/me", "/payments", "/seo"} {
 		body := seoRequest(server, http.MethodGet, path).Body.String()
 		if !strings.Contains(body, `name="yandex-verification" content="ya-token"`) {
 			t.Errorf("GET %s missing Yandex verification tag", path)

@@ -210,7 +210,7 @@ function EmptyState({ title, text, onClick, button }: { title: string; text: str
 }
 
 function App() {
-  const [page, setPage] = useState<'home' | 'standup' | 'favorites' | 'profile' | 'detail' | 'admin' | 'legal'>('home');
+  const [page, setPage] = useState<'home' | 'standup' | 'favorites' | 'profile' | 'detail' | 'admin' | 'legal' | 'seo'>('home');
   const [legalPage, setLegalPage] = useState<LegalPageKind>('payments');
   const [profileId, setProfileId] = useState('me');
   const [detailId, setDetailId] = useState('');
@@ -297,6 +297,7 @@ function App() {
     if (parts[0] === 'user' && parts[1]) { setPage('profile'); setProfileId(parts[1]); return; }
     if (parts[0] === 'admin') { setPage('admin'); return; }
     if (parts[0] === 'payments' || parts[0] === 'offer' || parts[0] === 'requisites' || parts[0] === 'rules') { setLegalPage(parts[0]); setPage('legal'); return; }
+    if (parts[0] === 'seo') { setPage('seo'); return; }
     if (parts[0] === 'standup') { setPage('standup'); return; }
     if (parts[0] === 'favorites') { setPage('favorites'); return; }
     if (parts[0] === 'cluster' && parts[1]) {
@@ -334,7 +335,7 @@ function App() {
     localStorage.removeItem('jg-credits');
     void refreshPopularTriggers();
     const initialParts = window.location.pathname.split('/').filter(Boolean).map(decodeURIComponent);
-    const isLegalLandingPage = ['payments', 'offer', 'requisites', 'rules'].includes(initialParts[0] ?? '');
+    const isLegalLandingPage = ['payments', 'offer', 'requisites', 'rules', 'seo'].includes(initialParts[0] ?? '');
     const seen = localStorage.getItem('jg-onboarding-complete');
     if (!seen && !isLegalLandingPage) setShowOnboarding(true);
     const handleInstall = (event: Event) => { event.preventDefault(); setInstallPrompt(event); };
@@ -808,6 +809,7 @@ function App() {
       profile: currentProfile ? `${currentProfile.username} — профиль в Галактике юмора` : 'Профиль — Галактика юмора',
       detail: detailJoke ? `${detailJoke.text.split('\n')[0].slice(0, 70)} — Галактика юмора` : 'Шутка — Галактика юмора',
       admin: 'Панель редакции — Галактика юмора',
+      seo: 'Проверка индексации — Галактика юмора',
     };
     const descriptions: Record<string, string> = {
       home: 'Галактика шуток: ищите юмор по словам и смыслу, исследуйте кластеры и создавайте стендап из своих историй.',
@@ -816,6 +818,7 @@ function App() {
       profile: 'Публичный профиль автора шуток в Галактике юмора.',
       detail: 'Шутка из Галактики юмора: оценка, автор, кластер и похожие публикации.',
       admin: 'Панель редакции JokeGalaxy.',
+      seo: 'Проверка мета-тегов подтверждения, IndexNow и карты сайта JokeGalaxy.',
     };
     const legalTitles: Record<string, string> = { payments: 'Тарифы и оплата — Галактика юмора', offer: 'Публичная оферта — Галактика юмора', requisites: 'Реквизиты и контакты — Галактика юмора', rules: 'Правила сообщества — Галактика юмора' };
     const legalDescriptions: Record<string, string> = {
@@ -841,7 +844,7 @@ function App() {
     setMeta('meta[name="twitter:title"]', meta, 'name', 'twitter:title', title);
     setMeta('meta[name="twitter:description"]', meta, 'name', 'twitter:description', description);
     // Private sections stay out of the index; public ones are explicitly welcome.
-    const privatePage = page === 'admin' || page === 'favorites' || (page === 'profile' && profileId === 'me') || (page === 'profile' && !currentProfile);
+    const privatePage = page === 'admin' || page === 'seo' || page === 'favorites' || (page === 'profile' && profileId === 'me') || (page === 'profile' && !currentProfile);
     const robots = document.head.querySelector<HTMLMetaElement>('meta[name="robots"]');
     if (privatePage) {
       if (!robots) { const element = document.createElement('meta'); element.setAttribute('name', 'robots'); element.setAttribute('content', 'noindex, nofollow'); document.head.appendChild(element); }
@@ -849,7 +852,7 @@ function App() {
     } else if (robots) { robots.remove(); }
     const canonical = document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]');
     if (!canonical) { const element = document.createElement('link'); element.rel = 'canonical'; document.head.appendChild(element); }
-    const canonicalPath = page === 'legal' ? `/${legalPage}` : clusterPage ? `/cluster/${clusterPage.slug}` : page === 'home' ? '/' : window.location.pathname;
+    const canonicalPath = page === 'legal' ? `/${legalPage}` : clusterPage ? `/cluster/${clusterPage.slug}` : page === 'seo' ? '/seo' : page === 'home' ? '/' : window.location.pathname;
     document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]')?.setAttribute('href', `${window.location.origin}${canonicalPath}`);
   }, [page, legalPage, submittedQuery, detailJoke, currentProfile, profileId, clusterFilters]);
   const detailJokeLoaded = detailJoke !== null;
@@ -891,6 +894,7 @@ function App() {
   ];
   const legalBreadcrumbs: Record<LegalPageKind, string> = { payments: 'Тарифы и оплата', offer: 'Публичная оферта', requisites: 'Реквизиты', rules: 'Правила сообщества' };
   const currentBreadcrumb = page === 'legal' ? legalBreadcrumbs[legalPage]
+    : page === 'seo' ? 'Проверка индексации'
     : page === 'home' ? 'Обзор'
       : page === 'standup' ? 'Студия стендапа'
         : page === 'favorites' ? 'Избранное'
@@ -958,6 +962,7 @@ function App() {
           {page === 'detail' && detailJoke ? <DetailPage joke={detailJoke} similar={similarJokes} onLike={toggleLike} onFavorite={toggleFavorite} onTag={openTagOrCluster} onProfile={openProfile} onOpen={openJoke} onShare={shareJoke} onCopy={copyJoke} onBack={() => navigate(lastHomeHrefRef.current)} onEdit={currentUser?.id === detailJoke.author.id ? startEditJoke : undefined} /> : page === 'detail' ? <section className="detail-page"><EmptyState title="Шутка не найдена" text="Возможно, ссылка устарела или публикация удалена." button="Вернуться в галактику" onClick={() => navigate('/')} /></section> : null}
           {page === 'admin' && (currentUser?.role === 'admin' ? <AdminConsole jokes={allJokes} setJokes={setAllJokes} onlineMode={backendAvailable} showToast={showToast} onRefreshTriggers={refreshPopularTriggers} onOpenRules={() => navigate('/rules')} /> : <section className="admin-page"><EmptyState title={authChecked ? 'Нет доступа' : 'Проверяем доступ'} text="Панель редакции доступна только пользователям с ролью администратора." /></section>)}
           {page === 'legal' && <LegalPages kind={legalPage} />}
+          {page === 'seo' && <SeoStatusPage />}
         </div>
         <footer className="app-footer">
           <span>© 2026 Галактика юмора</span>
@@ -967,6 +972,7 @@ function App() {
             <a href="/requisites">Реквизиты</a>
             <a href="/rules">Правила сообщества</a>
             <a href="/jokes">Все шутки</a>
+            {currentUser?.role === 'admin' && <a href="/seo">Проверка индексации</a>}
           </nav>
           <span className="app-footer-meta">Собрано с <span className="footer-heart">♥</span> и самоиронией</span>
           <button onClick={() => { setOnboardingStep(0); setShowOnboarding(true); }}>Как это работает?</button>
@@ -1556,6 +1562,85 @@ function DetailPage({ joke, similar, onLike, onFavorite, onTag, onProfile, onOpe
   onProfile: (id: string) => void; onOpen: (id: string) => void; onShare: (id: string) => void; onCopy: (id: string) => void; onBack: () => void; onEdit?: (joke: Joke) => void;
 }) {
   return <article className="detail-page"><button className="back-link" onClick={onBack}><ArrowRight size={14} className="back-arrow" />Назад к галактике</button><div className="detail-layout"><div className="detail-main"><div className="detail-kicker"><span className="cluster-dot" style={{ background: joke.cluster.color }} />{joke.cluster.name}{joke.isAdult && <span className="adult-badge" aria-label="Для взрослых, 18+">18+</span>}<span>·</span><span>ШУТКА № {joke.id}</span></div><h1>{joke.text.replace(/\n/g, ' ')}</h1><div className="detail-byline"><button className="author-line" onClick={() => onProfile(joke.author.id)}><Avatar user={joke.author} size="normal" /><span><b>{joke.author.username}</b></span></button><span className="detail-date"><Clock3 size={13} />{new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(joke.createdAt))}</span></div><div className="detail-actions"><button className={`button button-secondary ${joke.liked ? 'button-liked' : ''}`} onClick={() => onLike(joke.id)} aria-label={joke.liked ? 'Убрать лайк' : 'Поставить лайк'} aria-pressed={Boolean(joke.liked)}><Heart size={16} fill={joke.liked ? 'currentColor' : 'none'} />{joke.likesCount}</button><button className={`button button-secondary ${joke.favorited ? 'button-liked' : ''}`} onClick={() => onFavorite(joke.id)}><Bookmark size={15} fill={joke.favorited ? 'currentColor' : 'none'} />В избранное</button><button className="button button-ghost" onClick={() => onShare(joke.id)}><Share2 size={15} />Поделиться</button><button type="button" className="button button-ghost" onClick={() => onCopy(joke.id)}><Copy size={15} />Скопировать текст</button>{onEdit && <button className="button button-ghost" onClick={() => onEdit(joke)}>Изменить</button>}</div><div className="detail-tags-block"><span className="section-kicker">СМЫСЛОВЫЕ ТРИГГЕРЫ</span><div className="detail-tags">{joke.triggers.map((tag) => <button key={tag} onClick={() => onTag(tag)}>#{tag}<ArrowUpRight size={11} /></button>)}</div></div><div className="detail-cluster-card"><span className="cluster-dot" style={{ background: joke.cluster.color }} /><div><b>Кластер «{joke.cluster.name}»</b><p>{joke.cluster.description}</p></div><button onClick={() => onTag(`cluster:${joke.cluster.slug}`)} aria-label="Открыть кластер"><ArrowUpRight size={15} /></button></div></div><aside className="detail-side"><span className="detail-side-orbit"><span /></span><span className="detail-side-kicker">НЕБО БЕЗ КОНЦА</span><b>У каждой шутки есть своя орбита.</b><p>Переходите по смысловым тегам и открывайте соседние темы.</p><div className="detail-side-stats"><span><Heart size={14} />{joke.likesCount} оценок</span><span><Bookmark size={14} />{joke.favoritesCount} сохранений</span></div></aside></div><section className="similar-section"><div className="feed-heading"><div><span className="section-kicker">СХОЖАЯ ОРБИТА</span><h2>Похожие шутки <span className="feed-count">{similar.length}</span></h2></div><span className="similar-note"><Compass size={14} />по теме и настроению</span></div>{similar.length ? <div className="feed-grid">{similar.map((item) => <JokeCard key={item.id} joke={item} compact onLike={onLike} onFavorite={onFavorite} onTag={onTag} onProfile={onProfile} onOpen={onOpen} onShare={onShare} onCopy={onCopy} />)}</div> : <EmptyState title="Похожие шутки появятся скоро" text="Загляните в другие кластеры, пока эта орбита наполняется." />}</section></article>;
+}
+
+function SeoStatusPage() {
+  const [report, setReport] = useState<{ index_now_enabled: boolean; yandex_verified: boolean; google_verified: boolean; sitemap_url: string; key_file: string; public_jokes: number; users: number; tags: number } | null>(null);
+  const [message, setMessage] = useState('Проверяем сервер…');
+  const [pinging, setPinging] = useState(false);
+  const [pingResult, setPingResult] = useState('');
+  const [head, setHead] = useState<{ yandex: string; google: string; canonical: string; title: string; robots: string }>({ yandex: '', google: '', canonical: '', title: '', robots: '' });
+
+  useEffect(() => {
+    const yandex = document.head.querySelector<HTMLMetaElement>('meta[name="yandex-verification"]')?.content ?? '';
+    const google = document.head.querySelector<HTMLMetaElement>('meta[name="google-site-verification"]')?.content ?? '';
+    const canonical = document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]')?.href ?? '';
+    setHead({ yandex, google, canonical, title: document.title, robots: document.head.querySelector<HTMLMetaElement>('meta[name="robots"]')?.content ?? 'index, follow' });
+    fetch('/api/admin/seo').then(async (response) => {
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) throw new Error('Серверные проверки доступны администратору: войдите через Яндекс ID. Мета-теги и canonical показаны выше и без входа.');
+      setReport(payload);
+      setMessage('');
+    }).catch((error) => setMessage(error instanceof Error ? error.message : 'Сервер не ответил.'));
+  }, []);
+
+  const ping = async () => {
+    setPinging(true);
+    try {
+      const response = await fetch('/api/admin/indexnow', { method: 'POST' });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(payload?.error ?? 'Не удалось отправить страницы.');
+      setPingResult(`${payload?.count ?? 0} URL · ${(payload?.results ?? []).join(' · ')}`);
+    } catch (error) { setPingResult(error instanceof Error ? error.message : 'Не удалось отправить страницы.'); }
+    finally { setPinging(false); }
+  };
+
+  const copy = (text: string) => { void navigator.clipboard?.writeText(text).then(() => undefined).catch(() => undefined); };
+  const rows: Array<{ ok: boolean | null; title: string; detail: string }> = [
+    { ok: Boolean(head.yandex), title: 'Мета-тег Яндекса в этой странице', detail: head.yandex ? `yandex-verification = ${head.yandex}` : 'Не найден. Добавьте секрет YANDEX_VERIFICATION и задеплойте заново.' },
+    { ok: Boolean(head.google), title: 'Мета-тег Google в этой странице', detail: head.google ? `google-site-verification = ${head.google}` : 'Не найден. Добавьте секрет GOOGLE_VERIFICATION и задеплойте заново.' },
+    { ok: report ? report.index_now_enabled : null, title: 'IndexNow', detail: report ? (report.index_now_enabled ? `Ключ настроен, файл: ${report.key_file}` : 'INDEXNOW_KEY не настроен на сервере.') : 'Состояние на сервере видно после входа администратора.' },
+    { ok: report ? report.yandex_verified : null, title: 'Переменная Яндекса на сервере', detail: report ? (report.yandex_verified ? 'YANDEX_VERIFICATION есть в окружении backend.' : 'Переменная не видна серверу — секрет не добавлен или не было деплоя.') : 'Состояние на сервере видно после входа администратора.' },
+    { ok: report ? report.google_verified : null, title: 'Переменная Google на сервере', detail: report ? (report.google_verified ? 'GOOGLE_VERIFICATION есть в окружении backend.' : 'Переменная не задана — это не ошибка, пока Google не подключён.') : 'Состояние на сервере видно после входа администратора.' },
+    { ok: true, title: 'Карта сайта', detail: report?.sitemap_url ? report.sitemap_url : 'https://jokegalaxy.ru/sitemap.xml' },
+    { ok: true, title: 'Canonical этой страницы', detail: head.canonical || 'не задан' },
+    { ok: true, title: 'Индексируемость', detail: `robots: ${head.robots}; title: ${head.title}` },
+  ];
+
+  return <section className="legal-page seo-status-page">
+    <header className="legal-page-header">
+      <div className="eyebrow"><span className="eyebrow-line" /> ИНДЕКСАЦИЯ · ПРОВЕРКА</div>
+      <h1>Проверка <span>индексации.</span></h1>
+      <p>Эта страница показывает, что реально отдаёт сервер: мета-теги подтверждения, IndexNow и карту сайта. Ничего вводить не нужно — просто откройте её с телефона.</p>
+    </header>
+
+    <section className="legal-panel" aria-labelledby="seo-checks-title">
+      <div className="step-kicker"><span>01</span> ЧТО ПРИШЛО В ЭТОМ ДОКУМЕНТЕ</div>
+      <h2 id="seo-checks-title">Состояние прямо сейчас</h2>
+      <ul className="seo-check-list">
+        {rows.map((row) => <li key={row.title} className={row.ok === null ? 'pending' : row.ok ? 'ok' : 'missing'}>
+          <span className="seo-check-mark" aria-hidden="true">{row.ok === null ? '…' : row.ok ? '✓' : '!'}</span>
+          <span><b>{row.title}</b><small>{row.detail}</small></span>
+        </li>)}
+      </ul>
+      {message && <p className="auth-required-note"><LockKeyhole size={13} />{message}</p>}
+      {report && <div className="admin-quick-stats admin-seo-stats"><div><b>{report.public_jokes}</b><span>шуток в карте</span></div><div><b>{report.users}</b><span>профилей</span></div><div><b>{report.tags}</b><span>тегов</span></div></div>}
+    </section>
+
+    <section className="legal-panel" aria-labelledby="seo-next-title">
+      <div className="step-kicker"><span>02</span> КАК ПОЛЬЗОВАТЬСЯ С ТЕЛЕФОНА</div>
+      <h2 id="seo-next-title">Проверки без компьютера</h2>
+      <ul>
+        <li>Мета-теги видны в этом документе: если оба тега на месте, Вебмастер и Search Console подтвердят права при любом адресе.</li>
+        <li>Карту сайта можно открыть прямо здесь: <a href="https://jokegalaxy.ru/sitemap.xml" target="_blank" rel="noreferrer">sitemap.xml</a> — и отправить этот адрес в консолях.</li>
+        <li>«Просмотр кода» на iPhone доступен в Safari через «Поделиться → Сохранить в Файлы», в Chrome — через меню «Просмотреть код» на десктопе. Проще ориентироваться на этот отчёт.</li>
+        <li>Если Яндекс пишет «Нет ошибок и рекомендаций» — сайт в порядке, остаётся только ждать переобхода и набирать внешние ссылки.</li>
+      </ul>
+      <div className="admin-seo-actions"><a className="button button-secondary admin-export-button" href="https://jokegalaxy.ru/sitemap.xml" target="_blank" rel="noreferrer">Открыть sitemap.xml <ArrowUpRight size={13} /></a><button className="button button-primary" disabled={pinging || !report?.index_now_enabled} onClick={() => void ping()}>{pinging ? <LoaderCircle size={14} className="spin" /> : <Zap size={14} />}{pinging ? 'Отправляем…' : 'Отправить страницы в IndexNow'}</button></div>
+      {pingResult && <p className="legal-small-note">{pingResult}</p>}
+      <p className="legal-small-note">Служебная страница: в панель редакции можно вернуться по <a href="/admin">/admin</a>. Ссылка на эту проверку есть в футере только у администратора. <button type="button" className="seo-copy-button" onClick={() => copy('https://jokegalaxy.ru/seo')}>Скопировать адрес /seo</button></p>
+    </section>
+  </section>;
 }
 
 function AdminConsole({ jokes, setJokes, onlineMode, showToast, onRefreshTriggers, onOpenRules }: { jokes: Joke[]; setJokes: React.Dispatch<React.SetStateAction<Joke[]>>; onlineMode: boolean; showToast: (message: string) => void; onRefreshTriggers: () => Promise<void>; onOpenRules: () => void }) {
