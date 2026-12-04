@@ -71,9 +71,9 @@ function toggleClusterSlug(current: string[], slug: string): string[] {
 }
 
 const SEARCH_MODE_DESCRIPTIONS: Record<SearchMode, string> = {
-  hybrid: 'Ищем по словам и смысловым векторам.',
-  text: 'Ищем слова в тексте и тегах — без векторного поиска.',
-  semantic: 'Сравниваем векторы, чтобы находить близкие темы даже без общих слов.',
+  hybrid: 'По словам и смыслу.',
+  text: 'Только по словам и тегам.',
+  semantic: 'По близким темам, даже без общих слов.',
 };
 const SORT_LABELS: Record<SortMode, string> = {
   newest: 'Новые',
@@ -966,6 +966,16 @@ function HomePage(props: {
     onLike, onFavorite, onTag, onProfile, onOpen, onShare, onCopy, onVoice, onAdd, onClear,
   } = props;
   const searchSectionRef = useRef<HTMLElement>(null);
+  // `scroll-margin-top` only covers the fixed header; make sure nested scroll
+  // containers and older engines land exactly there as well.
+  const scrollToSearch = () => {
+    const section = searchSectionRef.current;
+    if (!section) return;
+    const header = document.querySelector<HTMLElement>('.topbar');
+    const headerOffset = header ? header.getBoundingClientRect().height + 10 : 0;
+    const top = section.getBoundingClientRect().top + window.scrollY - headerOffset;
+    window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+  };
   const galaxyJokes = useMemo(() => allJokes.filter((joke) =>
     (!clusterFilters.length || clusterFilters.includes(joke.cluster.slug)) && matchesSelectedTriggers(joke, activeTriggers),
   ), [allJokes, clusterFilters, activeTriggers]);
@@ -997,14 +1007,11 @@ function HomePage(props: {
   return <>
     <section className="explore-grid">
       <div className="panel galaxy-panel">
-        <div className="panel-heading galaxy-heading"><div><div className="panel-title-line"><span className="orbit-mark"><span /></span><h2>Карта юмора</h2><span className="live-pill"><span />{allJokes.length ? 'В эфире' : 'Пока пусто'}</span></div><p>Цвет показывает кластер, а соседство точек — сходство эмбеддингов.</p></div></div>
-        <div className="map-collection-controls">
-          <span className={`map-collection-status ${mapCollectionError ? 'map-collection-status-error' : ''}`} role="status" aria-live="polite">
-            {mapCollectionLoading ? <LoaderCircle size={13} className="spin" /> : mapCollectionError ? <Info size={13} /> : mapCollectionCount !== null ? <Check size={13} /> : null}
-            <span>{mapCollectionLoading ? 'Запрашиваем полную коллекцию с сервера…' : mapCollectionError || (mapCollectionCount !== null ? `Загружено с сервера: ${mapCollectionCount.toLocaleString('ru-RU')}.` : backendAvailable ? 'Коллекция карты ещё не загружена.' : 'Нет подключения к серверу карты.')}</span>
-          </span>
-          {mapCollectionError && <button type="button" className="button button-ghost button-small map-retry-button" onClick={onRefreshMapCollection} disabled={!backendAvailable || mapCollectionLoading}>{mapCollectionLoading ? <LoaderCircle size={13} className="spin" /> : <ArrowRight size={13} />}Повторить загрузку</button>}
-        </div>
+        <div className="panel-heading galaxy-heading"><div><div className="panel-title-line"><span className="orbit-mark"><span /></span><h2>Карта юмора</h2></div><p>Цвет — кластер, точки — шутки в пространстве.</p></div></div>
+        {mapCollectionError && <div className="map-collection-controls">
+          <span className="map-collection-status map-collection-status-error" role="status" aria-live="polite"><Info size={13} /><span>{mapCollectionError}</span></span>
+          <button type="button" className="button button-ghost button-small map-retry-button" onClick={onRefreshMapCollection} disabled={!backendAvailable || mapCollectionLoading}>{mapCollectionLoading ? <LoaderCircle size={13} className="spin" /> : <ArrowRight size={13} />}Повторить загрузку</button>
+        </div>}
         <div className="galaxy-stage"><Suspense fallback={<div className="galaxy-loading">Загружаем трёхмерную карту…</div>}><Galaxy
           jokes={galaxyJokes}
           clusters={clusters}
@@ -1025,13 +1032,13 @@ function HomePage(props: {
           onCopy={onCopy}
           onShare={onShare}
           onOpen={onOpen}
-          onScrollToSearch={() => searchSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+          onScrollToSearch={scrollToSearch}
+          onRandom={chooseRandomGalaxyJoke}
         /></Suspense>
           {hoveredJoke && <div className="galaxy-hover-card"><span className="cluster-dot" style={{ background: hoveredJoke.cluster.color }} /><span>{truncateJokePreview(hoveredJoke.text.replace(/\n/g, ' '))}</span>{hoveredJoke.isAdult && <span className="adult-badge" aria-label="Для взрослых, 18+">18+</span>}<ArrowUpRight size={14} /></div>}
           <div className="galaxy-stat"><span className="galaxy-stat-number">{galaxyJokes.length.toLocaleString('ru-RU')}</span><span>{mapCollectionLoading ? 'загружаем коллекцию…' : 'точек на карте'}</span></div>
         </div>
         <div className="galaxy-legend">
-          <div className="legend-label">КЛАСТЕРЫ</div>
           <div className="legend-items">
             {clusters.map((cluster) => {
               const selected = allClustersSelected || clusterFilters.includes(cluster.slug);
@@ -1047,13 +1054,9 @@ function HomePage(props: {
               ><span style={{ background: cluster.color }} aria-hidden="true" />{shortClusterName(cluster.slug, cluster.name)}</button>;
             })}
           </div>
-          <button type="button" className={`legend-reset ${clusterFilters.length === 0 || clusterFilters.length === clusters.length ? 'legend-reset-active' : ''}`} onClick={() => setClusterFilters([...ALL_CLUSTER_SLUGS])} title="Выбрать все кластеры" aria-label="Показать все кластеры">Все</button>
-          <span className="legend-hint">выбранные кластеры остаются на карте</span>
+          {!allClustersSelected && <button type="button" className="legend-reset" onClick={() => setClusterFilters([...ALL_CLUSTER_SLUGS])} title="Выбрать все кластеры" aria-label="Показать все кластеры">Все</button>}
         </div>
         {searchResponse && <div className="map-search-note"><span className="map-search-pulse" />{allSearchResultIds.size} шуток подсвечены по запросу «{submittedQuery}»</div>}
-        <div className="map-actions-row">
-          <button type="button" className="map-random-button" onClick={chooseRandomGalaxyJoke} disabled={!galaxyJokes.length} aria-label="Случайная шутка"><Sparkles size={14} />Случайная шутка</button>
-        </div>
       </div>
     </section>
 
@@ -1074,7 +1077,7 @@ function HomePage(props: {
           </button>)}
         </div>
       </div>
-      <p className="search-mode-caption"><span className="section-kicker">РЕЖИМ ПОИСКА</span><span aria-live="polite">{SEARCH_MODE_DESCRIPTIONS[searchMode]}</span></p>
+      <p className="search-mode-caption"><span aria-live="polite">{SEARCH_MODE_DESCRIPTIONS[searchMode]}</span></p>
     </section>
 
     {submittedQuery && <section className="search-results-section" aria-live="polite">
@@ -1101,7 +1104,7 @@ function HomePage(props: {
       <div className="filter-left">
         <div className="cluster-filter-wrap">
           <button className={`filter-button ${!allClustersSelected ? 'filter-button-on' : ''}`} onClick={() => setShowClusterMenu((value) => !value)}><span className="filter-button-icon"><SlidersHorizontalIcon /></span>Кластеры{!allClustersSelected && <span className="filter-count">{clusterFilters.length}</span>}<ChevronDown size={14} /></button>
-          {showClusterMenu && <><button type="button" className="cluster-dropdown-backdrop" aria-label="Закрыть фильтр кластеров" onClick={() => setShowClusterMenu(false)} /><div className="cluster-dropdown"><div className="dropdown-title"><b>Выберите кластеры</b><button className="dropdown-close" onClick={() => setShowClusterMenu(false)} aria-label="Закрыть"><X size={16} /></button></div>{clusters.map((cluster) => <button key={cluster.slug} className="cluster-option" onClick={() => setClusterFilters((current) => toggleClusterSlug(current, cluster.slug))}><span className="cluster-dot" style={{ background: cluster.color }} /><span>{cluster.name}</span>{(clusterFilters.length === 0 || clusterFilters.includes(cluster.slug)) && <Check size={14} />}</button>)}<button className="dropdown-reset" onClick={() => setClusterFilters([...ALL_CLUSTER_SLUGS])}>Выбрать все</button></div></>}
+          {showClusterMenu && <><button type="button" className="cluster-dropdown-backdrop" aria-label="Закрыть фильтр кластеров" onClick={() => setShowClusterMenu(false)} /><div className="cluster-dropdown"><div className="dropdown-title"><b>Выберите кластеры</b><button className="dropdown-close" onClick={() => setShowClusterMenu(false)} aria-label="Закрыть"><X size={16} /></button></div>{clusters.map((cluster) => <button key={cluster.slug} className="cluster-option" onClick={() => setClusterFilters((current) => toggleClusterSlug(current, cluster.slug))}><span className="cluster-dot" style={{ background: cluster.color }} /><span>{cluster.name}</span>{(clusterFilters.length === 0 || clusterFilters.includes(cluster.slug)) && <Check size={14} />}</button>)}</div></>}
         </div>
         <button type="button" className={`filter-switch ${onlyMine ? 'filter-switch-on' : ''}`} role="switch" aria-checked={onlyMine} onClick={() => setOnlyMine(!onlyMine)}><span>Мои</span><span className="filter-switch-track" aria-hidden="true"><span /></span></button>
         {activeTriggers.map((trigger) => <button key={normalizeTrigger(trigger)} className="active-filter-chip" onClick={() => onTag(trigger)}>#{trigger}<X size={13} /></button>)}

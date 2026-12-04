@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowRight, Bookmark, ChevronDown, Copy, Heart, LoaderCircle, Maximize2, Minimize2, Minus, Plus, Search, Share2, X } from 'lucide-react';
+import { ArrowRight, Bookmark, ChevronDown, Copy, Heart, LoaderCircle, Maximize2, Minimize2, Search, Share2, Sparkles, X } from 'lucide-react';
 import * as THREE from 'three';
 import { shortClusterName } from './data';
 import { truncateJokePreview } from './text';
@@ -26,6 +26,7 @@ interface GalaxyProps {
   onShare: (id: string) => void;
   onScrollToSearch?: () => void;
   onOpen: (id: string) => void;
+  onRandom?: () => void;
 }
 
 type GalaxyPosition = [number, number, number];
@@ -60,10 +61,9 @@ export function Galaxy({
   jokes, clusters, selectedClusterSlugs, onToggleCluster, onClearClusterFilters,
   selectedId, highlightedIds, searchText, submittedQuery, isSearching,
   onSearchTextChange, onSearch, onSelect, onHover,
-  onLike, onFavorite, onCopy, onShare, onScrollToSearch, onOpen,
+  onLike, onFavorite, onCopy, onShare, onScrollToSearch, onOpen, onRandom,
 }: GalaxyProps) {
   const mountRef = useRef<HTMLDivElement>(null);
-  const zoomRef = useRef<(factor: number) => void>(() => undefined);
   const [isTouch, setIsTouch] = useState(false);
   const selectedInfoRef = useRef<HTMLDivElement>(null);
   const selectedIdRef = useRef(selectedId);
@@ -324,9 +324,6 @@ export function Galaxy({
       callbacksRef.current.onHover?.(null);
       renderer.domElement.style.cursor = 'grab';
     };
-    zoomRef.current = (factor: number) => {
-      zoomTo(camera.position.z * factor);
-    };
     renderer.domElement.addEventListener('pointerdown', handlePointerDown);
     renderer.domElement.addEventListener('pointermove', handlePointerMove);
     renderer.domElement.addEventListener('pointerup', handlePointerUp);
@@ -426,7 +423,6 @@ export function Galaxy({
 
     return () => {
       window.cancelAnimationFrame(animationFrame);
-      zoomRef.current = () => undefined;
       resizeObserver.disconnect();
       renderer.domElement.removeEventListener('pointerdown', handlePointerDown);
       renderer.domElement.removeEventListener('pointermove', handlePointerMove);
@@ -481,10 +477,7 @@ export function Galaxy({
         <button type="button" className="galaxy-selected-action galaxy-selected-open" onClick={() => onOpen(selectedJoke.id)} aria-label="Открыть шутку" title="Открыть шутку">Открыть<ArrowRight size={12} /></button>
       </div>
     </div>}
-    <div className="galaxy-zoom-controls" role="group" aria-label="Масштаб карты">
-      <button type="button" className="galaxy-zoom-button" onClick={() => zoomRef.current(0.8)} aria-label="Приблизить карту" title="Приблизить"><Plus size={15} /></button>
-      <button type="button" className="galaxy-zoom-button" onClick={() => zoomRef.current(1.25)} aria-label="Отдалить карту" title="Отдалить"><Minus size={15} /></button>
-    </div>
+    {onRandom && <button type="button" className="galaxy-random-button" onClick={onRandom} disabled={!jokes.length} aria-label="Случайная шутка" title="Случайная шутка"><Sparkles size={16} /></button>}
     {onScrollToSearch && <button type="button" className="galaxy-scroll-to-search" onClick={onScrollToSearch}>
       <span>Поиск</span><ChevronDown size={16} aria-hidden="true" />
     </button>}
@@ -549,6 +542,6 @@ export function Galaxy({
       </div>
       {selectedClusterSlugs.length > 0 && <button type="button" className="galaxy-fullscreen-cluster-reset" onClick={onClearClusterFilters} title="Сбросить фильтр и показать все кластеры" aria-label="Показать все кластеры">Все</button>}
     </div>}
-    <div className="galaxy-instructions"><span className="mouse-glyph">✣</span> {isTouch ? 'Перетаскивайте · двумя пальцами — масштаб' : 'Перетаскивайте · колесо — масштаб'}</div>
+    {!isTouch && <div className="galaxy-instructions"><span className="mouse-glyph">✣</span> Перетаскивайте · колесо — масштаб</div>}
   </div>;
 }
