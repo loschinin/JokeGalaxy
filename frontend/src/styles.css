@@ -645,6 +645,20 @@ a { color: inherit; text-decoration: none; }
 .admin-seo-actions { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 14px; }
 .admin-seo-hint { margin: 11px 0 0; color: #777c95; font-size: 10px; line-height: 1.6; }
 .admin-seo-hint a { color: var(--gold); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
+.seo-check-list { display: grid; gap: 9px; margin: 14px 0 0; padding: 0; list-style: none; }
+.seo-check-list li { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 10px; padding: 11px 12px; border: 1px solid var(--line); border-radius: 9px; background: rgba(255,255,255,.02); }
+.seo-check-mark { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; font-size: 12px; font-weight: 700; }
+.seo-check-list li.ok .seo-check-mark { color: #0d1a13; background: #8fd7b0; }
+.seo-check-list li.missing .seo-check-mark { color: #2a1010; background: #e3a0a0; }
+.seo-check-list li.pending .seo-check-mark { color: #2a2410; background: #d8c68a; }
+.seo-check-list b { display: block; color: #e8e5f3; font-size: 12px; line-height: 1.4; }
+.seo-check-list small { display: block; margin-top: 3px; color: #8e93ad; font-size: 10.5px; line-height: 1.5; overflow-wrap: anywhere; }
+/* Buttons rendered as links inside legal-page sections keep the button look. */
+.legal-page a.button, .legal-page a.admin-export-button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 0 15px; min-height: 38px; border-radius: 8px; font-size: 11px; font-weight: 600; text-decoration: none; }
+.legal-page a.button-secondary { color: #ded7ef; border: 1px solid var(--line-bright); background: rgba(255,255,255,.03); }
+.legal-page a.button-secondary:hover { color: var(--gold); border-color: rgba(243,207,130,.35); }
+.seo-copy-button { margin-left: 6px; padding: 2px 8px; border: 1px solid var(--line-bright); border-radius: 6px; color: var(--gold); background: transparent; font-size: 10px; cursor: pointer; }
+.seo-copy-button:hover { color: var(--gold-soft); }
 .admin-section-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; }
 .admin-section-heading h2 { margin: 8px 0 0; color: #e6e4f0; font-size: 14px; }
 .admin-section-heading > span { color: #777c95; font-size: 8px; }

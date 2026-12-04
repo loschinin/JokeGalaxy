@@ -121,7 +121,7 @@ func (s *Server) routes() *http.ServeMux {
 // else gets a 404 instead of an empty application shell.
 func isKnownSPAPath(path string) bool {
 	trimmed := strings.TrimSuffix(path, "/")
-	for _, known := range []string{"/standup", "/favorites", "/user/me", "/payments", "/offer", "/requisites"} {
+	for _, known := range []string{"/standup", "/favorites", "/user/me", "/payments", "/offer", "/requisites", "/seo"} {
 		if trimmed == known { return true }
 	}
 	return false
