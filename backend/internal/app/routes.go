@@ -1,11 +1,14 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -56,12 +59,15 @@ func (s *Server) routes() *http.ServeMux {
 
 	mux.HandleFunc("GET /sitemap.xml", s.handleSitemap)
 	mux.HandleFunc("GET /robots.txt", s.handleRobots)
+	mux.HandleFunc("GET /jokes", s.handleSSRJokes)
 	mux.HandleFunc("GET /joke/{id}", s.handleSSRJoke)
 	mux.HandleFunc("GET /cluster/{slug}", s.handleSSRCluster)
 	mux.HandleFunc("GET /tag/{tag}", s.handleSSRTag)
 	mux.HandleFunc("GET /user/me", s.handleSPA)
 	mux.HandleFunc("GET /user/{id}", s.handleSSRUser)
-	for _, path := range []string{"/{$}", "/standup", "/favorites", "/rules"} {
+	mux.HandleFunc("GET /rules", s.handleSSRRules)
+	mux.HandleFunc("GET /{$}", s.handleHomeSPA)
+	for _, path := range []string{"/standup", "/favorites"} {
 		mux.HandleFunc("GET "+path, s.handleSPA)
 	}
 	mux.HandleFunc("GET /admin", s.handleAdminSPA)
@@ -70,7 +76,13 @@ func (s *Server) routes() *http.ServeMux {
 	dist := s.frontendDist()
 	assetsDir := filepath.Join(dist, "assets")
 	mux.Handle("GET /assets/", http.StripPrefix("/assets/", http.FileServer(http.Dir(assetsDir))))
-	for _, name := range []string{"manifest.json", "sw.js", "icon.svg", "icon-192.png", "icon-512.png"} {
+	mux.HandleFunc("GET /og-default.png", func(w http.ResponseWriter, r *http.Request) {
+		path := filepath.Join(s.frontendDist(), "og-default.png")
+		if _, err := os.Stat(path); err != nil { http.NotFound(w, r); return }
+		w.Header().Set("Cache-Control", "public, max-age=86400")
+		http.ServeFile(w, r, path)
+	})
+	for _, name := range []string{"manifest.json", "sw.js", "icon.svg", "icon-192.png", "icon-512.png", "apple-touch-icon.png"} {
 		filename := name
 		mux.HandleFunc("GET /"+filename, func(w http.ResponseWriter, r *http.Request) {
 			path := filepath.Join(dist, filename)
@@ -78,12 +90,101 @@ func (s *Server) routes() *http.ServeMux {
 			http.ServeFile(w, r, path)
 		})
 	}
-	// A final not-found handler avoids serving the SPA for mistyped API paths.
+	// The final handler routes everything else: child sitemaps, verification
+	// files from the build, known client routes, and a real 404 for the rest,
+	// so crawlers never index an empty application shell as a valid page.
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, "/api/") { writeJSON(w, http.StatusNotFound, map[string]string{"error": "Маршрут не найден."}); return }
-		s.handleSPA(w, r)
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/api/"):
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "Маршрут не найден."})
+		case strings.HasPrefix(r.URL.Path, "/sitemap-"):
+			s.handleSitemapChild(w, r)
+		case r.URL.Path == "/":
+			s.handleHomeSPA(w, r)
+		case isVerificationFile(r.URL.Path) && s.serveDistFile(w, r):
+			// yandex_*.html, google*.html and similar files placed in frontend/public
+		case strings.HasSuffix(r.URL.Path, ".txt") && s.serveIndexNowKey(w, r):
+			// /{INDEXNOW_KEY}.txt
+		case isKnownSPAPath(r.URL.Path):
+			s.handleSPA(w, r)
+		default:
+			s.renderNotFound(w, r)
+		}
 	})
 	return mux
+}
+
+// isKnownSPAPath lists client-side routes that render real content; anything
+// else gets a 404 instead of an empty application shell.
+func isKnownSPAPath(path string) bool {
+	trimmed := strings.TrimSuffix(path, "/")
+	for _, known := range []string{"/standup", "/favorites", "/user/me", "/payments", "/offer", "/requisites"} {
+		if trimmed == known { return true }
+	}
+	return false
+}
+
+// isVerificationFile matches root-level files used to verify site ownership in
+// search engines, e.g. /yandex_1a2b3c.html or /google4f5e6d.html.
+func isVerificationFile(path string) bool {
+	name := strings.TrimPrefix(path, "/")
+	if strings.Contains(name, "/") { return false }
+	lower := strings.ToLower(name)
+	if !strings.HasSuffix(lower, ".html") && !strings.HasSuffix(lower, ".xml") { return false }
+	return strings.HasPrefix(lower, "yandex_") || strings.HasPrefix(lower, "google") || lower == "verification.html"
+}
+
+// serveDistFile serves a root-level file from the frontend build if it exists.
+func (s *Server) serveDistFile(w http.ResponseWriter, r *http.Request) bool {
+	name := strings.TrimPrefix(r.URL.Path, "/")
+	if strings.Contains(name, "/") || strings.Contains(name, "..") { return false }
+	path := filepath.Join(s.frontendDist(), name)
+	if _, err := os.Stat(path); err != nil { return false }
+	http.ServeFile(w, r, path)
+	return true
+}
+
+// serveIndexNowKey answers /{INDEXNOW_KEY}.txt for IndexNow verification.
+func (s *Server) serveIndexNowKey(w http.ResponseWriter, r *http.Request) bool {
+	key := strings.TrimSpace(s.cfg.IndexNowKey)
+	if key == "" || r.URL.Path != "/"+key+".txt" { return false }
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Cache-Control", "public, max-age=86400")
+	_, _ = w.Write([]byte(key))
+	return true
+}
+
+// handleHomeSPA renders the application shell for "/" and adds a crawlable
+// description of the service to the prerender block. The React app replaces
+// the block on mount, so visitors see the interactive galaxy as before.
+func (s *Server) handleHomeSPA(w http.ResponseWriter, r *http.Request) {
+	index := filepath.Join(s.frontendDist(), "index.html")
+	content, err := os.ReadFile(index)
+	if err != nil { s.handleSPA(w, r); return }
+	var body strings.Builder
+	if err := homeSSRContent.Execute(&body, s.homeSSRData()); err != nil { s.handleSPA(w, r); return }
+	page := strings.Replace(string(content), `<div id="root"></div>`, `<div id="seo-prerender">`+body.String()+`</div><div id="root"></div>`, 1)
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	_, _ = w.Write([]byte(page))
+}
+
+func (s *Server) homeSSRData() map[string]any {
+	clusters := s.clusterList()
+	counts := make(map[string]int, len(clusters))
+	type tagLink struct{ Tag, Path string }
+	tags := []tagLink{}
+	if s.db != nil {
+		rows, err := s.db.QueryContext(context.Background(), `SELECT cluster, count(*) FROM jokes WHERE is_adult=FALSE GROUP BY cluster`)
+		if err == nil { for rows.Next() { var slug string; var count int; if rows.Scan(&slug, &count) == nil { counts[slug] = count } }; rows.Close() }
+	} else {
+		s.mu.RLock()
+		for _, joke := range s.jokes { if !joke.IsAdult { counts[joke.Cluster.Slug]++ } }
+		s.mu.RUnlock()
+	}
+	for _, tag := range s.popularTagList(30) { tags = append(tags, tagLink{Tag: tag, Path: "/tag/" + url.PathEscape(tag)}) }
+	sort.Slice(tags, func(i, j int) bool { return tags[i].Tag < tags[j].Tag })
+	return map[string]any{"Clusters": clusters, "Counts": counts, "Tags": tags}
 }
 
 func (s *Server) handleAdminSPA(w http.ResponseWriter, r *http.Request) {

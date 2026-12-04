@@ -35,6 +35,8 @@ type Config struct {
 	YooKassaSecretKey    string
 	SiteURL              string
 	FrontendDist         string
+	// IndexNowKey enables instant indexing notifications. When it is empty, pings are skipped.
+	IndexNowKey          string
 }
 
 type Server struct {
@@ -93,6 +95,7 @@ func NewFromEnv() (*Server, error) {
 		YooKassaSecretKey: os.Getenv("YOOKASSA_SECRET_KEY"),
 		SiteURL: siteURL,
 		FrontendDist: os.Getenv("FRONTEND_DIST"),
+		IndexNowKey: os.Getenv("INDEXNOW_KEY"),
 	}
 	return New(config)
 }

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"net/url"
 	"net/http"
 	"strconv"
 	"strings"
@@ -99,6 +100,7 @@ func (s *Server) handleUpdateOwnJoke(w http.ResponseWriter, r *http.Request) {
 		s.initializePCABasis()
 		s.startMissingEmbeddingReindex()
 	}
+	s.notifyIndexNow("/joke/"+joke.ID, "/cluster/"+url.PathEscape(joke.Cluster.Slug))
 	writeJSON(w, http.StatusOK, joke)
 }
 
