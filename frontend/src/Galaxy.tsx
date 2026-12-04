@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowRight, LoaderCircle, Maximize2, Minimize2, Search, X } from 'lucide-react';
+import { ArrowRight, Bookmark, ChevronDown, Copy, Heart, LoaderCircle, Maximize2, Minimize2, Minus, Plus, Search, Share2, X } from 'lucide-react';
 import * as THREE from 'three';
 import { shortClusterName } from './data';
 import { truncateJokePreview } from './text';
@@ -20,6 +20,12 @@ interface GalaxyProps {
   onSearch: (query: string) => void;
   onSelect: (joke: Joke) => void;
   onHover?: (joke: Joke | null) => void;
+  onLike: (id: string) => void;
+  onFavorite: (id: string) => void;
+  onCopy: (id: string) => void;
+  onShare: (id: string) => void;
+  onScrollToSearch?: () => void;
+  onOpen: (id: string) => void;
 }
 
 type GalaxyPosition = [number, number, number];
@@ -47,12 +53,18 @@ function projectGalaxyPositions(jokes: Joke[]): GalaxyPosition[] {
   return coordinates.map((point) => point.map((value, axis) => (value - center[axis]) * scale) as GalaxyPosition);
 }
 
+const CAMERA_MIN_Z = 4.4;
+const CAMERA_MAX_Z = 16;
+
 export function Galaxy({
   jokes, clusters, selectedClusterSlugs, onToggleCluster, onClearClusterFilters,
   selectedId, highlightedIds, searchText, submittedQuery, isSearching,
   onSearchTextChange, onSearch, onSelect, onHover,
+  onLike, onFavorite, onCopy, onShare, onScrollToSearch, onOpen,
 }: GalaxyProps) {
   const mountRef = useRef<HTMLDivElement>(null);
+  const zoomRef = useRef<(factor: number) => void>(() => undefined);
+  const [isTouch, setIsTouch] = useState(false);
   const selectedInfoRef = useRef<HTMLDivElement>(null);
   const selectedIdRef = useRef(selectedId);
   const highlightedIdsRef = useRef(highlightedIds);
@@ -74,6 +86,14 @@ export function Galaxy({
   useEffect(() => {
     setDismissedTooltipId(null);
   }, [selectedId]);
+
+  useEffect(() => {
+    const query = window.matchMedia('(hover: none) and (pointer: coarse)');
+    const sync = () => setIsTouch(query.matches);
+    sync();
+    query.addEventListener?.('change', sync);
+    return () => query.removeEventListener?.('change', sync);
+  }, []);
 
   useEffect(() => {
     const mount = mountRef.current;
@@ -180,6 +200,31 @@ export function Galaxy({
     let pointerLast = { x: 0, y: 0 };
     let didDrag = false;
     let hoveredId: string | null = null;
+    // Two-finger pinch: remember the finger spread so the camera can zoom smoothly.
+    const activePointers = new Map<number, { x: number; y: number }>();
+    let pinchDistance = 0;
+    const pointerDistance = () => {
+      const [first, second] = [...activePointers.values()];
+      if (!first || !second) return 0;
+      return Math.hypot(first.x - second.x, first.y - second.y);
+    };
+    const stopPinch = () => {
+      pinchDistance = 0;
+      isDragging = false;
+      didDrag = false;
+    };
+    // The base distance fits the whole cloud into the viewport; narrow portrait
+    // maps on phones need a wider camera so points stay inside the stage.
+    const fitBaseDistance = () => {
+      const halfFov = THREE.MathUtils.degToRad(camera.fov) / 2;
+      const fitHeight = (MAP_RADIUS * 1.14) / Math.tan(halfFov);
+      const fitWidth = fitHeight / Math.max(0.42, camera.aspect);
+      return THREE.MathUtils.clamp(Math.max(fitHeight, Math.min(fitWidth, fitHeight * 1.75)), CAMERA_MIN_Z, CAMERA_MAX_Z);
+    };
+    let baseDistance = 9.8;
+    const zoomTo = (distance: number) => {
+      camera.position.z = THREE.MathUtils.clamp(distance, CAMERA_MIN_Z, CAMERA_MAX_Z);
+    };
     const resize = () => {
       const bounds = mount.getBoundingClientRect();
       width = Math.max(1, bounds.width);
@@ -187,8 +232,14 @@ export function Galaxy({
       renderer.setSize(width, height, false);
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
+      const nextBase = fitBaseDistance();
+      if (nextBase !== baseDistance) {
+        zoomTo(camera.position.z * (nextBase / baseDistance));
+        baseDistance = nextBase;
+      }
     };
     resize();
+    if (camera.position.z === 9.8) zoomTo(baseDistance);
     lastSelectedAnchor = { x: width / 2, y: height / 2 };
     const resizeObserver = new ResizeObserver(resize);
     resizeObserver.observe(mount);
@@ -200,13 +251,29 @@ export function Galaxy({
       raycaster.setFromCamera(pointer, camera);
     };
     const handlePointerDown = (event: PointerEvent) => {
+      activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      renderer.domElement.setPointerCapture?.(event.pointerId);
+      if (activePointers.size >= 2) {
+        pinchDistance = pointerDistance();
+        stopPinch();
+        return;
+      }
       isDragging = true;
       didDrag = false;
       pointerStart = { x: event.clientX, y: event.clientY };
       pointerLast = pointerStart;
-      renderer.domElement.setPointerCapture?.(event.pointerId);
+      renderer.domElement.style.cursor = 'grabbing';
     };
     const handlePointerMove = (event: PointerEvent) => {
+      if (activePointers.has(event.pointerId)) activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (activePointers.size >= 2) {
+        const distance = pointerDistance();
+        if (pinchDistance > 0 && distance > 0) {
+          zoomTo(camera.position.z * (pinchDistance / distance));
+        }
+        pinchDistance = distance;
+        return;
+      }
       if (isDragging) {
         const dx = event.clientX - pointerLast.x;
         const dy = event.clientY - pointerLast.y;
@@ -228,8 +295,11 @@ export function Galaxy({
       }
     };
     const handlePointerUp = (event: PointerEvent) => {
+      activePointers.delete(event.pointerId);
+      if (activePointers.size > 0) { pinchDistance = activePointers.size >= 2 ? pointerDistance() : 0; return; }
       if (!isDragging) return;
       isDragging = false;
+      renderer.domElement.style.cursor = 'grab';
       renderer.domElement.releasePointerCapture?.(event.pointerId);
       if (didDrag) return;
       setFromEvent(event);
@@ -244,13 +314,18 @@ export function Galaxy({
     };
     const handleWheel = (event: WheelEvent) => {
       event.preventDefault();
-      camera.position.z = THREE.MathUtils.clamp(camera.position.z + event.deltaY * 0.008, 5.5, 15);
+      zoomTo(camera.position.z + event.deltaY * 0.008);
     };
     const handleLeave = () => {
       isDragging = false;
+      activePointers.clear();
+      pinchDistance = 0;
       hoveredId = null;
       callbacksRef.current.onHover?.(null);
       renderer.domElement.style.cursor = 'grab';
+    };
+    zoomRef.current = (factor: number) => {
+      zoomTo(camera.position.z * factor);
     };
     renderer.domElement.addEventListener('pointerdown', handlePointerDown);
     renderer.domElement.addEventListener('pointermove', handlePointerMove);
@@ -313,7 +388,8 @@ export function Galaxy({
           const gap = 14;
           const margin = 12;
           const safeTop = document.fullscreenElement === mount ? (width <= 640 ? 224 : 164) : 88;
-          const safeBottom = 44;
+          // Leave room for the bottom controls (zoom column, map buttons) so the card never covers them.
+          const safeBottom = width <= 760 ? 62 : 44;
           const canPlaceRight = lastSelectedAnchor.x + gap + infoWidth <= width - margin;
           const canPlaceLeft = lastSelectedAnchor.x - gap - infoWidth >= margin;
           let side: 'right' | 'left' | 'top' | 'bottom';
@@ -350,6 +426,7 @@ export function Galaxy({
 
     return () => {
       window.cancelAnimationFrame(animationFrame);
+      zoomRef.current = () => undefined;
       resizeObserver.disconnect();
       renderer.domElement.removeEventListener('pointerdown', handlePointerDown);
       renderer.domElement.removeEventListener('pointermove', handlePointerMove);
@@ -392,7 +469,25 @@ export function Galaxy({
         <span className="galaxy-selected-cluster-name">{selectedJoke.cluster.name}</span>
       </div>
       <p className="galaxy-selected-text">{selectedJoke.isAdult && <span className="adult-badge" aria-label="Для взрослых, 18+">18+</span>} {truncateJokePreview(selectedJoke.text)}</p>
+      <div className="galaxy-selected-actions">
+        <button type="button" className={`galaxy-selected-action ${selectedJoke.liked ? 'is-active' : ''}`} onClick={() => onLike(selectedJoke.id)} aria-pressed={Boolean(selectedJoke.liked)} aria-label={selectedJoke.liked ? 'Убрать лайк' : 'Поставить лайк'} title={selectedJoke.liked ? 'Убрать лайк' : 'Поставить лайк'}>
+          <Heart size={14} fill={selectedJoke.liked ? 'currentColor' : 'none'} /><span>{selectedJoke.likesCount}</span>
+        </button>
+        <button type="button" className={`galaxy-selected-action ${selectedJoke.favorited ? 'is-active is-saved' : ''}`} onClick={() => onFavorite(selectedJoke.id)} aria-pressed={Boolean(selectedJoke.favorited)} aria-label={selectedJoke.favorited ? 'Убрать из избранного' : 'В избранное'} title={selectedJoke.favorited ? 'Убрать из избранного' : 'В избранное'}>
+          <Bookmark size={13} fill={selectedJoke.favorited ? 'currentColor' : 'none'} /><span>{selectedJoke.favoritesCount}</span>
+        </button>
+        <button type="button" className="galaxy-selected-action" onClick={() => onCopy(selectedJoke.id)} aria-label="Скопировать текст шутки" title="Скопировать текст"><Copy size={13} /></button>
+        <button type="button" className="galaxy-selected-action" onClick={() => onShare(selectedJoke.id)} aria-label="Поделиться шуткой" title="Поделиться"><Share2 size={13} /></button>
+        <button type="button" className="galaxy-selected-action galaxy-selected-open" onClick={() => onOpen(selectedJoke.id)} aria-label="Открыть шутку" title="Открыть шутку">Открыть<ArrowRight size={12} /></button>
+      </div>
     </div>}
+    <div className="galaxy-zoom-controls" role="group" aria-label="Масштаб карты">
+      <button type="button" className="galaxy-zoom-button" onClick={() => zoomRef.current(0.8)} aria-label="Приблизить карту" title="Приблизить"><Plus size={15} /></button>
+      <button type="button" className="galaxy-zoom-button" onClick={() => zoomRef.current(1.25)} aria-label="Отдалить карту" title="Отдалить"><Minus size={15} /></button>
+    </div>
+    {onScrollToSearch && <button type="button" className="galaxy-scroll-to-search" onClick={onScrollToSearch}>
+      <span>Поиск</span><ChevronDown size={16} aria-hidden="true" />
+    </button>}
     {fullscreenSupported && <button
       type="button"
       className="galaxy-fullscreen-toggle"
@@ -454,6 +549,6 @@ export function Galaxy({
       </div>
       {selectedClusterSlugs.length > 0 && <button type="button" className="galaxy-fullscreen-cluster-reset" onClick={onClearClusterFilters} title="Сбросить фильтр и показать все кластеры" aria-label="Показать все кластеры">Все</button>}
     </div>}
-    <div className="galaxy-instructions"><span className="mouse-glyph">✣</span> Перетаскивайте · колесо — масштаб</div>
+    <div className="galaxy-instructions"><span className="mouse-glyph">✣</span> {isTouch ? 'Перетаскивайте · двумя пальцами — масштаб' : 'Перетаскивайте · колесо — масштаб'}</div>
   </div>;
 }
