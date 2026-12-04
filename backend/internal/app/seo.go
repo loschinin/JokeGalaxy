@@ -35,6 +35,8 @@ type seoPageData struct {
 	JSONLD      template.JS
 	// Verification carries search-engine ownership meta tags.
 	Verification template.HTML
+	// Config carries a JSON block the React app reads, e.g. public seller data.
+	Config template.HTML
 }
 
 var seoPageTemplate = template.Must(template.New("seo").Parse(`<!doctype html>
@@ -44,7 +46,7 @@ var seoPageTemplate = template.Must(template.New("seo").Parse(`<!doctype html>
 <meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="{{.Title}}"><meta name="twitter:description" content="{{.Description}}"><meta name="twitter:image" content="{{.Image}}">
 <link rel="icon" type="image/svg+xml" href="/icon.svg"><link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png"><meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
 <link rel="manifest" href="/manifest.json">{{.Styles}}{{.Verification}}<script type="application/ld+json">{{.JSONLD}}</script></head>
-<body><div id="seo-prerender">{{.Content}}</div><div id="root"></div>{{.Scripts}}</body></html>`))
+<body><div id="seo-prerender">{{.Content}}</div><div id="root"></div>{{.Scripts}}{{.Config}}</body></html>`))
 
 var jokeSSRContent = template.Must(template.New("joke-content").Funcs(template.FuncMap{"urlquery": url.QueryEscape}).Parse(`<main style="max-width:920px;margin:0 auto;padding:32px 22px;color:#eee;font:16px/1.7 system-ui,sans-serif"><header style="display:flex;align-items:center;gap:10px;margin-bottom:28px"><a href="/" style="color:#f3cf82;text-decoration:none">✦ Галактика юмора</a><span style="color:#788">/</span><a href="/cluster/{{.Joke.Cluster.Slug}}" style="color:#aaa;text-decoration:none">{{.Joke.Cluster.Name}}</a></header><article>{{if .Joke.IsAdult}}<p><strong style="color:#ff9aaf">18+ · Для взрослых</strong></p>{{end}}<h1 style="font-size:clamp(28px,5vw,48px);line-height:1.35">{{.Joke.Text}}</h1><p>Опубликовано: <a href="/user/{{.Joke.Author.ID}}" style="color:#c0aaff">{{.Joke.Author.Username}}</a> · {{.Joke.LikesCount}} оценок</p><p>Кластер: <a href="/cluster/{{.Joke.Cluster.Slug}}" style="color:{{.Joke.Cluster.Color}}">{{.Joke.Cluster.Name}}</a></p><h2>Смысловые триггеры</h2><p>{{range $i, $tag := .Joke.Triggers}}{{if $i}} · {{end}}<a href="/tag/{{urlquery $tag}}" style="color:#b9a8ff">#{{$tag}}</a>{{end}}</p></article><section><h2>Похожие шутки</h2><ul>{{range .Similar}}<li>{{if .IsAdult}}<strong style="color:#ff9aaf">18+ · Для взрослых</strong> {{end}}<a href="/joke/{{.ID}}">{{.Text}}</a> <small>— {{.Cluster.Name}}</small></li>{{else}}<li>Похожие шутки скоро появятся.</li>{{end}}</ul></section><nav><a href="/cluster/{{.Joke.Cluster.Slug}}">Ещё из этого кластера</a> · <a href="/">Открыть интерактивную галактику</a></nav></main>`))
 
@@ -351,13 +353,14 @@ type sitemapIndexEntry struct {
 // handleSitemap serves /sitemap.xml as an index of sitemaps so the list of
 // jokes, tags and authors can grow past the per-file limits of search engines.
 func (s *Server) handleSitemap(w http.ResponseWriter, r *http.Request) {
-	today := time.Now().UTC().Format("2006-01-02")
 	jokes, users := s.sitemapCounts(r)
 	tags := len(s.popularTagList(1000000))
-	children := []sitemapIndexEntry{{Location: s.cfg.SiteURL + "/sitemap-static.xml", LastModified: today}}
+	children := []sitemapIndexEntry{{Location: s.cfg.SiteURL + "/sitemap-static.xml", LastModified: legalStaticLastmod}}
+	// Child maps carry lastmod per URL, so the index stays undated for them:
+	// "today" on every request would tell crawlers that nothing ever changes.
 	appendParts := func(name string, total int) {
 		for part := 1; part <= (total+sitemapPageSize-1)/sitemapPageSize || part == 1; part++ {
-			children = append(children, sitemapIndexEntry{Location: fmt.Sprintf("%s/sitemap-%s-%d.xml", s.cfg.SiteURL, name, part), LastModified: today})
+			children = append(children, sitemapIndexEntry{Location: fmt.Sprintf("%s/sitemap-%s-%d.xml", s.cfg.SiteURL, name, part)})
 			if part*sitemapPageSize >= total {
 				break
 			}
@@ -439,10 +442,10 @@ func (s *Server) handleSitemapChild(w http.ResponseWriter, r *http.Request) {
 		}
 		add("/", today)
 		add("/jokes", today)
-		add("/rules", today)
-		add("/payments", today)
-		add("/offer", today)
-		add("/requisites", today)
+		add("/rules", legalStaticLastmod)
+		for _, path := range legalStaticURLs() {
+			add(path, legalStaticLastmod)
+		}
 		for _, cluster := range s.clusterList() {
 			add("/cluster/"+url.PathEscape(cluster.Slug), today)
 		}

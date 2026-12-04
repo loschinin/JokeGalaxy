@@ -31,11 +31,12 @@ Workflow также отправляет `backend/migrations/001_init.sql`: back
 - `DEEPSEEK_API_KEY` — AI-анализ и SSE-генерация стендап-монолога.
 - `YOOKASSA_SHOP_ID`, `YOOKASSA_SECRET_KEY` — платежи и проверка уведомлений ЮKassa через API.
 - `INDEXNOW_KEY` — необязательный ключ IndexNow (32+ символа, например `openssl rand -hex 16`): backend уведомляет Яндекс и Bing о новых и изменённых шутках и отдаёт ключ по адресу `https://jokegalaxy.ru/{INDEXNOW_KEY}.txt`. Без переменной пинги просто не отправляются.
+- `VITE_SELLER_NAME`, `VITE_SELLER_INN`, `VITE_SELLER_EMAIL` — **Variables**, не Secrets (Settings → Secrets and variables → Actions → Variables): публичные данные исполнителя для `/payments`, `/offer` и `/requisites`. Workflow проверяет, что они заданы перед деплоем, встраивает их в frontend-сборку и передаёт backend как `SELLER_NAME`/`SELLER_INN`/`SELLER_EMAIL`, поэтому серверные документы и React показывают одни и те же реквизиты. Это конфигурация, а не секреты: значения видны на сайте.
 - `YANDEX_VERIFICATION`, `GOOGLE_VERIFICATION` — необязательные токены подтверждения прав из Яндекс Вебмастера и Google Search Console. Backend вставляет их как `<meta name="yandex-verification">` и `<meta name="google-site-verification">` во всех HTML-ответах (SSR-страницы, главная, SPA-разделы, 404), поэтому HTML-файл в репозиторий класть не нужно (файловый способ тоже работает: положите `yandex_*.html`/`google*.html` в `frontend/public`).
 
 ### Подтверждение прав в поисковиках
 
-Файлы, которые выдают Яндекс Вебмастер и Google Search Console (`yandex_<hash>.html`, `google<hash>.html`), положите в `frontend/public/` и задеплойте: сервер отдаёт их из сборки по точному имени, дополнительная настройка nginx не нужна. Карта сайта — `https://jokegalaxy.ru/sitemap.xml` (индекс дочерних карт).
+Файлы, которые выдают Яндекс Вебмастер и Google Search Console (`yandex_<hash>.html`, `google<hash>.html`), положите в `frontend/public/` и задеплойте: сервер отдаёт их из сборки по точному имени, дополнительная настройка nginx не нужна. Карта сайта — `https://jokegalaxy.ru/sitemap.xml` (индекс дочерних карт). Мета-тег подтверждения отдаётся на любой странице; проверить его без «просмотра кода» можно на `https://jokegalaxy.ru/seo`.
 
 ### URL уведомлений ЮKassa
 
