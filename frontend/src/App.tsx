@@ -714,31 +714,33 @@ function App() {
     navigate(`/joke/${encodeURIComponent(id)}`);
   };
   const openProfile = (id: string) => navigate(`/user/${encodeURIComponent(id)}`);
+  // Tags behave exactly like the cluster pills: a checkbox-style filter for the
+  // feed and the current search. No route change, no scroll jump.
   const openTag = (value: string) => {
-    if (value.startsWith('cluster:')) { navigate(`/cluster/${value.slice('cluster:'.length)}`); return; }
     const alreadySelected = activeTriggers.some((trigger) => normalizeTrigger(trigger) === normalizeTrigger(value));
     const nextTriggers = alreadySelected
       ? activeTriggers.filter((trigger) => normalizeTrigger(trigger) !== normalizeTrigger(value))
       : [...activeTriggers, value];
-    const params = new URLSearchParams();
-    nextTriggers.forEach((trigger) => params.append('tag', trigger));
-    const query = params.toString();
-    const path = nextTriggers.length ? `/tag/${encodeURIComponent(nextTriggers[0])}` : '/';
-    const search = submittedQuery ? `q=${encodeURIComponent(submittedQuery)}&mode=${searchMode}` : '';
-    const searchString = [query, search].filter(Boolean).join('&');
-    window.history.pushState({}, '', `${path}${searchString ? `?${searchString}` : ''}`);
     setActiveTriggers(nextTriggers);
-    setClusterFilters([]);
-    setPage('home');
-    setShowMobileMenu(false);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (page === 'home') {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('tag');
+      nextTriggers.forEach((tag) => url.searchParams.append('tag', tag));
+      window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+    }
+  };
+  // Cluster navigation for the "cluster:" pseudo-tag (cards, detail page).
+  const openCluster = (value: string) => navigate(`/cluster/${value.slice('cluster:'.length)}`);
+  const openTagOrCluster = (value: string) => {
+    if (value.startsWith('cluster:')) { openCluster(value); return; }
+    openTag(value);
   };
   const clearTagFilters = () => {
     setActiveTriggers([]);
+    if (page !== 'home') return;
     const url = new URL(window.location.href);
-    url.pathname = '/';
     url.searchParams.delete('tag');
-    window.history.pushState({}, '', `${url.pathname}${url.search}${url.hash}`);
+    window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
   };
   const shareJoke = (id: string) => {
     const joke = visibleJokes.find((item) => item.id === id);
@@ -883,18 +885,18 @@ function App() {
             searchText={searchText} setSearchText={setSearchText} searchInputRef={searchInputRef} submittedQuery={submittedQuery}
             searchMode={searchMode} setSearchMode={(mode) => { setSearchMode(mode); if (submittedQuery) void runSearch(submittedQuery, mode); else syncSearchInHistory('', mode); }}
             searchResponse={visibleSearchResponse} allSearchResultIds={allSearchResultIds} isSearching={isSearching} runSearch={runSearch}
-            activeTriggers={activeTriggers} clusterFilters={clusterFilters} setClusterFilters={setClusterFilters}
+            activeTriggers={activeTriggers} setActiveTriggers={setActiveTriggers} clusterFilters={clusterFilters} setClusterFilters={setClusterFilters}
             sortMode={sortMode} setSortMode={setSortMode} onlyMine={onlyMine} setOnlyMine={setOnlyMine}
             sentinelRef={sentinelRef}
             serverHasMore={serverHasMore} loadingMore={loadingMore} onLoadMore={loadMoreServer}
-            onLike={toggleLike} onFavorite={toggleFavorite} onTag={openTag} onProfile={openProfile} onOpen={openJoke} onShare={shareJoke} onCopy={copyJoke}
+            onLike={toggleLike} onFavorite={toggleFavorite} onTag={openTagOrCluster} onProfile={openProfile} onOpen={openJoke} onShare={shareJoke} onCopy={copyJoke}
             onVoice={() => startVoice((value) => { setSearchText(value); searchInputRef.current?.focus(); })}
             onAdd={() => setShowAddModal(true)} onClear={() => { setSubmittedQuery(''); setSearchResponse(null); setSearchText(''); setActiveTriggers([]); setClusterFilters([]); window.history.pushState({}, '', pathWithSearch('/', '', searchMode)); }}
           />}
           {page === 'standup' && <StandupPage credits={credits} setCredits={setCredits} jokes={visibleJokes} showToast={showToast} backendAvailable={backendAvailable} authenticated={Boolean(currentUser)} onTopUp={() => setShowCreditsModal(true)} onVoice={(setter, current) => startVoice(setter, current)} />}
-          {page === 'favorites' && <FavoritesPage jokes={filteredJokes} onLike={toggleLike} onFavorite={toggleFavorite} onTag={openTag} onProfile={openProfile} onOpen={openJoke} onShare={shareJoke} onCopy={copyJoke} onExplore={() => navigate('/')} authRequired={backendAvailable && !currentUser} hasMore={serverHasMore} loadingMore={loadingMore} onLoadMore={loadMoreServer} />}
-          {page === 'profile' && (currentProfile ? <ProfilePage user={currentProfile} isOwner={profileId === 'me' || profileId === currentUser?.id} authenticated={Boolean(currentUser)} onLogout={signOut} jokes={filteredJokes} allJokes={visibleJokes} onLike={toggleLike} onFavorite={toggleFavorite} onTag={openTag} onProfile={openProfile} onOpen={openJoke} onShare={shareJoke} onCopy={copyJoke} onAdd={() => setShowAddModal(true)} onEdit={startEditJoke} onOpenStudio={() => navigate('/standup')} showToast={showToast} hasMore={serverHasMore} loadingMore={loadingMore} onLoadMore={loadMoreServer} /> : <ProfileUnavailable profileId={profileId} backendAvailable={backendAvailable} />)}
-          {page === 'detail' && detailJoke ? <DetailPage joke={detailJoke} similar={similarJokes} onLike={toggleLike} onFavorite={toggleFavorite} onTag={openTag} onProfile={openProfile} onOpen={openJoke} onShare={shareJoke} onCopy={copyJoke} onBack={() => navigate(lastHomeHrefRef.current)} onEdit={currentUser?.id === detailJoke.author.id ? startEditJoke : undefined} /> : page === 'detail' ? <section className="detail-page"><EmptyState title="Шутка не найдена" text="Возможно, ссылка устарела или публикация удалена." button="Вернуться в галактику" onClick={() => navigate('/')} /></section> : null}
+          {page === 'favorites' && <FavoritesPage jokes={filteredJokes} onLike={toggleLike} onFavorite={toggleFavorite} onTag={openTagOrCluster} onProfile={openProfile} onOpen={openJoke} onShare={shareJoke} onCopy={copyJoke} onExplore={() => navigate('/')} authRequired={backendAvailable && !currentUser} hasMore={serverHasMore} loadingMore={loadingMore} onLoadMore={loadMoreServer} />}
+          {page === 'profile' && (currentProfile ? <ProfilePage user={currentProfile} isOwner={profileId === 'me' || profileId === currentUser?.id} authenticated={Boolean(currentUser)} onLogout={signOut} jokes={filteredJokes} allJokes={visibleJokes} onLike={toggleLike} onFavorite={toggleFavorite} onTag={openTagOrCluster} onProfile={openProfile} onOpen={openJoke} onShare={shareJoke} onCopy={copyJoke} onAdd={() => setShowAddModal(true)} onEdit={startEditJoke} onOpenStudio={() => navigate('/standup')} showToast={showToast} hasMore={serverHasMore} loadingMore={loadingMore} onLoadMore={loadMoreServer} /> : <ProfileUnavailable profileId={profileId} backendAvailable={backendAvailable} />)}
+          {page === 'detail' && detailJoke ? <DetailPage joke={detailJoke} similar={similarJokes} onLike={toggleLike} onFavorite={toggleFavorite} onTag={openTagOrCluster} onProfile={openProfile} onOpen={openJoke} onShare={shareJoke} onCopy={copyJoke} onBack={() => navigate(lastHomeHrefRef.current)} onEdit={currentUser?.id === detailJoke.author.id ? startEditJoke : undefined} /> : page === 'detail' ? <section className="detail-page"><EmptyState title="Шутка не найдена" text="Возможно, ссылка устарела или публикация удалена." button="Вернуться в галактику" onClick={() => navigate('/')} /></section> : null}
           {page === 'admin' && (currentUser?.role === 'admin' ? <AdminConsole jokes={allJokes} setJokes={setAllJokes} onlineMode={backendAvailable} showToast={showToast} onRefreshTriggers={refreshPopularTriggers} /> : <section className="admin-page"><EmptyState title={authChecked ? 'Нет доступа' : 'Проверяем доступ'} text="Панель редакции доступна только пользователям с ролью администратора." /></section>)}
           {page === 'legal' && <LegalPages kind={legalPage} />}
         </div>
@@ -942,7 +944,7 @@ function HomePage(props: {
   selectedJoke: Joke | null; setSelectedJoke: (joke: Joke | null) => void; hoveredJoke: Joke | null; setHoveredJoke: (joke: Joke | null) => void;
   searchText: string; setSearchText: (value: string) => void; searchInputRef: React.RefObject<HTMLInputElement>; submittedQuery: string;
   searchMode: SearchMode; setSearchMode: (mode: SearchMode) => void; searchResponse: JokeSearchResponse | null; allSearchResultIds: Set<string>;
-  isSearching: boolean; runSearch: (query?: string, mode?: SearchMode) => Promise<void>; activeTriggers: string[]; clusterFilters: string[];
+  isSearching: boolean; runSearch: (query?: string, mode?: SearchMode) => Promise<void>; activeTriggers: string[]; setActiveTriggers: React.Dispatch<React.SetStateAction<string[]>>; clusterFilters: string[];
   setClusterFilters: React.Dispatch<React.SetStateAction<string[]>>; sortMode: SortMode; setSortMode: (mode: SortMode) => void;
   onlyMine: boolean; setOnlyMine: (value: boolean) => void;
   sentinelRef: React.RefObject<HTMLDivElement>; serverHasMore: boolean; loadingMore: boolean; onLoadMore: () => Promise<void>;
@@ -954,10 +956,22 @@ function HomePage(props: {
     allJokes, mapCollectionLoading, mapCollectionCount, mapCollectionError, backendAvailable, onRefreshMapCollection, onClearTags,
     filteredJokes, popularTriggers, visibleCount, setVisibleCount, selectedJoke, setSelectedJoke, hoveredJoke, setHoveredJoke,
     searchText, setSearchText, searchInputRef, submittedQuery, searchMode, setSearchMode, searchResponse, allSearchResultIds,
-    isSearching, runSearch, activeTriggers, clusterFilters, setClusterFilters, sortMode, setSortMode, onlyMine, setOnlyMine,
+    isSearching, runSearch, activeTriggers, setActiveTriggers, clusterFilters, setClusterFilters, sortMode, setSortMode, onlyMine, setOnlyMine,
     sentinelRef, serverHasMore, loadingMore, onLoadMore,
     onLike, onFavorite, onTag, onProfile, onOpen, onShare, onCopy, onVoice, onAdd, onClear,
   } = props;
+  // Trigger pills are filters, exactly like cluster pills: toggle in place,
+  // keep the URL shareable, never scroll the page.
+  const toggleTrigger = (tag: string) => {
+    const next = activeTriggers.some((trigger) => normalizeTrigger(trigger) === normalizeTrigger(tag))
+      ? activeTriggers.filter((trigger) => normalizeTrigger(trigger) !== normalizeTrigger(tag))
+      : [...activeTriggers, tag];
+    setActiveTriggers(next);
+    const url = new URL(window.location.href);
+    url.searchParams.delete('tag');
+    next.forEach((item) => url.searchParams.append('tag', item));
+    window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+  };
   const searchSectionRef = useRef<HTMLElement>(null);
   // `scroll-margin-top` only covers the fixed header; make sure nested scroll
   // containers and older engines land exactly there as well.
@@ -1093,7 +1107,7 @@ function HomePage(props: {
       <div className="toggle-tags-row">
         <div className="toggle-tags">{popularTriggers.map((tag, index) => {
           const selected = activeTriggers.some((trigger) => normalizeTrigger(trigger) === normalizeTrigger(tag));
-          return <button key={tag} aria-pressed={selected} className={`toggle-tag ${selected ? 'toggle-tag-active' : ''}`} onClick={() => onTag(tag)}><span className={`popular-dot pop-dot-${index % 4}`} />{tag}</button>;
+          return <button key={tag} type="button" aria-pressed={selected} className={`toggle-tag ${selected ? 'toggle-tag-active' : ''}`} onClick={() => toggleTrigger(tag)}><span className={`popular-dot pop-dot-${index % 4}`} />{tag}{selected && <X size={11} />}</button>;
         })}</div>
       </div>
     </>}
@@ -1101,7 +1115,6 @@ function HomePage(props: {
     <div className="filter-panel">
       <div className="filter-left">
         <button type="button" className={`filter-switch ${onlyMine ? 'filter-switch-on' : ''}`} role="switch" aria-checked={onlyMine} onClick={() => setOnlyMine(!onlyMine)}><span>Мои</span><span className="filter-switch-track" aria-hidden="true"><span /></span></button>
-        {activeTriggers.map((trigger) => <button key={normalizeTrigger(trigger)} className="active-filter-chip" onClick={() => onTag(trigger)}>#{trigger}<X size={13} /></button>)}
       </div>
       <label className="sort-select"><span>Сортировка</span><select value={sortMode} onChange={(event) => setSortMode(event.target.value as SortMode)} aria-label="Сортировка шуток">{Object.entries(SORT_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select><ChevronDown size={13} /></label>
     </div>
