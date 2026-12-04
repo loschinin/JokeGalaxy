@@ -25,6 +25,9 @@ var (
 )
 
 type seoPageData struct {
+	// Robots overrides the default "index, follow" line, e.g. for the
+	// client-side sections that must stay out of the index.
+	Robots      string
 	Title       string
 	Description string
 	Canonical   string
@@ -44,7 +47,7 @@ var seoPageTemplate = template.Must(template.New("seo").Parse(`<!doctype html>
 <title>{{.Title}}</title><meta name="description" content="{{.Description}}"><link rel="canonical" href="{{.Canonical}}">
 <meta property="og:type" content="article"><meta property="og:locale" content="ru_RU"><meta property="og:title" content="{{.Title}}"><meta property="og:description" content="{{.Description}}"><meta property="og:url" content="{{.Canonical}}"><meta property="og:site_name" content="Галактика юмора"><meta property="og:image" content="{{.Image}}">
 <meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="{{.Title}}"><meta name="twitter:description" content="{{.Description}}"><meta name="twitter:image" content="{{.Image}}">
-<link rel="icon" type="image/svg+xml" href="/icon.svg"><link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png"><meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
+<link rel="icon" type="image/svg+xml" href="/icon.svg"><link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png"><meta name="robots" content="{{if .Robots}}{{.Robots}}{{else}}index, follow, max-image-preview:large, max-snippet:-1{{end}}">
 <link rel="manifest" href="/manifest.json">{{.Styles}}{{.Verification}}<script type="application/ld+json">{{.JSONLD}}</script></head>
 <body><div id="seo-prerender">{{.Content}}</div><div id="root"></div>{{.Scripts}}{{.Config}}</body></html>`))
 
@@ -100,19 +103,31 @@ func (s *Server) renderSEO(w http.ResponseWriter, title, description, path strin
 	} else {
 		body = template.HTML(content)
 	}
+	s.renderSEOWith(w, seoPageData{Title: title, Description: description, Canonical: s.cfg.SiteURL + path, Image: s.cfg.SiteURL + "/og-default.png", Content: body}, jsonld)
+}
+
+// renderSEOWith emits a document, filling in assets, structured data and the
+// ownership meta tags the caller did not set.
+func (s *Server) renderSEOWith(w http.ResponseWriter, page seoPageData, jsonld any) {
 	styles, scripts := s.pageAssets()
-	var structured template.JS
+	page.Styles, page.Scripts = styles, scripts
+	page.Verification = s.verificationTags()
 	if jsonld != nil {
 		if bytes, err := json.Marshal(jsonld); err == nil {
-			structured = template.JS(bytes)
+			page.JSONLD = template.JS(bytes)
 		}
 	}
-	data := seoPageData{Title: title, Description: description, Canonical: s.cfg.SiteURL + path, Image: s.cfg.SiteURL + "/og-default.png", Content: body, Styles: styles, Scripts: scripts, JSONLD: structured, Verification: s.verificationTags()}
+	data := page
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	// Pages depend on the viewer: adult jokes are filtered by session cookie,
 	// so shared caches must not store them.
 	w.Header().Set("Cache-Control", "private, no-store")
 	w.Header().Set("X-Robots-Tag", "index, follow, max-image-preview:large")
+	// An 18+ joke stays reachable by its direct link but must not be indexed:
+	// the age gate hides it from most visitors.
+	if data.Robots == "noindex, nofollow" {
+		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+	}
 	_ = seoPageTemplate.Execute(w, data)
 }
 
@@ -162,7 +177,16 @@ func (s *Server) handleSSRJoke(w http.ResponseWriter, r *http.Request) {
 		"isPartOf":             map[string]any{"@id": s.cfg.SiteURL + "/#website"},
 	}
 	crumbs := [][2]string{{"Галактика юмора", "/"}, {"Все шутки", "/jokes"}, {joke.Cluster.Name, "/cluster/" + url.PathEscape(joke.Cluster.Slug)}, {"Шутка", "/joke/" + url.PathEscape(joke.ID)}}
-	s.renderSEO(w, title, description, "/joke/"+url.PathEscape(joke.ID), []byte(body.String()), s.pageGraph(ld, crumbs))
+	jokeRobots := "index, follow, max-image-preview:large"
+	if joke.IsAdult {
+		// An 18+ joke stays reachable by its direct link but must not be indexed:
+		// the age gate hides it from most visitors.
+		jokeRobots = "noindex, nofollow"
+	}
+	s.renderSEOWith(w, seoPageData{
+		Title: title, Description: description, Canonical: s.cfg.SiteURL + "/joke/" + url.PathEscape(joke.ID),
+		Image: s.cfg.SiteURL + "/og-default.png", Content: template.HTML(body.String()), Robots: jokeRobots,
+	}, s.pageGraph(ld, crumbs))
 }
 
 var rulesSSRContent = template.Must(template.New("rules-content").Parse(`<main style="max-width:900px;margin:0 auto;padding:32px 22px;color:#eee;font:16px/1.7 system-ui,sans-serif"><header><a href="/" style="color:#f3cf82;text-decoration:none">✦ Галактика юмора</a></header><h1>Правила сообщества JokeGalaxy</h1><p>JokeGalaxy — открытая галактика юмора: шутки публикуют сами пользователи. Публикуя шутку, вы подтверждаете, что прочитали эти правила и соглашаетесь с ними.</p><h2>Что публиковать нельзя</h2><ul><li>Травля и угрозы: оскорбления и унижение конкретного человека или группы людей.</li><li>Персональные данные других людей: адреса, телефоны, документы и переписка без согласия.</li><li>Клевета: обвинения в преступлениях без публичных подтверждений.</li><li>Спам и реклама: ссылки на сторонние сервисы, накрутка и схемы заработка.</li><li>Чужие тексты: монологи и переводы без прав и указания автора.</li><li>Запрещённые материалы: призывы к насилию, инструкции по оружию и наркотикам, всё, что запрещено законом.</li></ul><h2>Пометка 18+</h2><p>Шутки на взрослые темы отмечайте при публикации как «18+ · для взрослых». Пометка скрывает шутку от пользователей младше 18 лет, чей возраст известен по дате рождения.</p><h2>Модерация и жалобы</h2><p>Администратор может отредактировать, снять пометку или удалить публикацию, которая нарушает правила. О нарушении сообщите на {{.Email}} и укажите ссылку или номер шутки.</p><h2>Авторские права</h2><p>Права на опубликованную шутку остаются у автора. Публикуя текст, вы разрешаете JokeGalaxy показывать его в ленте, поиске и на карте шуток. Точная копия уже опубликованного текста отклоняется автоматически.</p><p>Редакция от 27 ноября 2026 года. <a href="/offer">Публичная оферта</a> · <a href="/requisites">Реквизиты и контакты</a> · <a href="/">На главную</a></p></main>`))

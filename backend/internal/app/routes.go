@@ -3,12 +3,14 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"html"
 	"html/template"
 	"log"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -272,9 +274,75 @@ func (s *Server) handleSPA(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`<!doctype html><html lang="ru"><meta charset="utf-8"><title>Галактика юмора</title><body style="font:16px sans-serif;background:#090b15;color:#eee;padding:4rem"><h1>Галактика юмора</h1><p>Соберите интерфейс командой <code>cd frontend &amp;&amp; npm install &amp;&amp; npm run build</code>, затем обновите страницу.</p></body></html>`))
 		return
 	}
+	s.serveAppShell(w, r, content)
+}
+
+// appShellPage describes a client-side section that has no server document of
+// its own. Without these values the shared index.html would tell crawlers that
+// /favorites is a copy of the home page.
+type appShellPage struct {
+	title       string
+	description string
+	// private sections stay out of the index: noindex + canonical on itself.
+	private bool
+}
+
+func appShellForPath(path string) appShellPage {
+	switch strings.TrimSuffix(path, "/") {
+	case "/favorites":
+		return appShellPage{"Избранное — Галактика юмора", "Шутки, сохранённые в избранное в Галактике юмора. Раздел виден только после входа.", true}
+	case "/standup":
+		return appShellPage{"Студия стендапа — Галактика юмора", "Соберите стендап-монолог из своих историй и шуток Галактики юмора.", false}
+	case "/seo":
+		return appShellPage{"Проверка индексации — Галактика юмора", "Служебная проверка мета-тегов подтверждения, карты сайта и IndexNow.", true}
+	default: // /user/me, /admin
+		return appShellPage{"Галактика юмора — JokeGalaxy", "Профиль и личные разделы Галактики юмора.", true}
+	}
+}
+
+var (
+	titlePattern       = regexp.MustCompile(`<title>.*?</title>`)
+	headRobotsPattern  = regexp.MustCompile(`<meta name="robots" content="[^"]*"\s*/?>`)
+	headCanonicalPattern = regexp.MustCompile(`(<link[^>]*rel="canonical"[^>]*href=")[^"]*(")`)
+	headDescriptionPattern = regexp.MustCompile(`(<meta name="description" content=")[^"]*(")`)
+)
+
+// serveAppShell renders index.html, then rewrites its title, description,
+// canonical and robots for the section the visitor opened. Missing tags are
+// added, so this works for any build of index.html.
+func (s *Server) serveAppShell(w http.ResponseWriter, r *http.Request, content []byte) {
+	page := appShellForPath(r.URL.Path)
+	document := string(content)
+	attr := func(value string) string { return html.EscapeString(value) }
+
+	document = titlePattern.ReplaceAllString(document, "<title>"+attr(page.title)+"</title>")
+	if headDescriptionPattern.MatchString(document) {
+		document = headDescriptionPattern.ReplaceAllString(document, `${1}`+attr(page.description)+`${2}`)
+	} else {
+		document = strings.Replace(document, "</head>", `<meta name="description" content="`+attr(page.description)+`"></head>`, 1)
+	}
+	canonical := attr(s.cfg.SiteURL + r.URL.Path)
+	if headCanonicalPattern.MatchString(document) {
+		document = headCanonicalPattern.ReplaceAllString(document, `${1}`+canonical+`${2}`)
+	} else {
+		document = strings.Replace(document, "</head>", `<link rel="canonical" href="`+canonical+`"></head>`, 1)
+	}
+	robots := "index, follow, max-image-preview:large, max-snippet:-1"
+	if page.private {
+		robots = "noindex, nofollow"
+	}
+	if headRobotsPattern.MatchString(document) {
+		document = headRobotsPattern.ReplaceAllString(document, `<meta name="robots" content="`+robots+`">`)
+	} else {
+		document = strings.Replace(document, "</head>", `<meta name="robots" content="`+robots+`"></head>`, 1)
+	}
+
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
-	_, _ = w.Write([]byte(withVerificationTags(string(content), s.verificationTags())))
+	if page.private {
+		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+	}
+	_, _ = w.Write([]byte(withVerificationTags(document, s.verificationTags())))
 }
 
 // withVerificationTags injects search-engine ownership meta tags into a served
