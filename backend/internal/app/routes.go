@@ -107,6 +107,8 @@ func (s *Server) routes() *http.ServeMux {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "Маршрут не найден."})
 		case strings.HasPrefix(r.URL.Path, "/sitemap-"):
 			s.handleSitemapChild(w, r)
+		case canonicalRedirect(w, r):
+			// answered with a single 301 to the canonical address
 		case r.URL.Path == "/":
 			s.handleHomeSPA(w, r)
 		case isVerificationFile(r.URL.Path) && s.serveDistFile(w, r):
@@ -120,6 +122,45 @@ func (s *Server) routes() *http.ServeMux {
 		}
 	})
 	return mux
+}
+
+// canonicalRedirect answers URL variants search engines treat as duplicates of
+// a real page: a trailing slash and /index.html. Each one gets one 301 to the
+// canonical address, so link equity is not split between two URLs.
+func canonicalRedirect(w http.ResponseWriter, r *http.Request) bool {
+	path := r.URL.Path
+	target := ""
+	switch {
+	case path == "/index.html" || path == "/index.htm":
+		target = "/"
+	case strings.HasSuffix(path, "/") && path != "/":
+		if trimmed := strings.TrimSuffix(path, "/"); redirectTargetKnown(trimmed) {
+			target = trimmed
+		}
+	}
+	if target == "" {
+		return false
+	}
+	if r.URL.RawQuery != "" {
+		target += "?" + r.URL.RawQuery
+	}
+	http.Redirect(w, r, target, http.StatusMovedPermanently)
+	return true
+}
+
+// redirectTargetKnown keeps the 301 rule for addresses that actually serve a
+// document; an unknown path still ends with an honest 404.
+func redirectTargetKnown(path string) bool {
+	switch path {
+	case "/jokes", "/rules", "/payments", "/offer", "/requisites", "/seo", "/standup", "/favorites", "/user/me", "/admin":
+		return true
+	}
+	for _, prefix := range []string{"/joke/", "/cluster/", "/tag/", "/user/"} {
+		if strings.HasPrefix(path, prefix) && len(path) > len(prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 // isKnownSPAPath lists client-side routes that render real content; anything
@@ -171,7 +212,8 @@ func (s *Server) handleHomeSPA(w http.ResponseWriter, r *http.Request) {
 	if err != nil { s.handleSPA(w, r); return }
 	var body strings.Builder
 	if err := homeSSRContent.Execute(&body, s.homeSSRData()); err != nil { s.handleSPA(w, r); return }
-	page := strings.Replace(string(content), `<div id="root"></div>`, `<div id="seo-prerender">`+body.String()+`</div><div id="root"></div>`, 1)
+	config := s.homeConfigScript()
+	page := strings.Replace(string(content), `<div id="root"></div>`, `<div id="seo-prerender">`+body.String()+`</div><div id="root"></div>`+string(config), 1)
 	page = withVerificationTags(page, s.verificationTags())
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")

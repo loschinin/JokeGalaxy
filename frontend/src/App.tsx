@@ -31,6 +31,10 @@ function searchStateFromLocation(): { query: string; mode: SearchMode } {
   return { query: (params.get('q') ?? '').trim(), mode: isSearchMode(rawMode) ? rawMode : 'hybrid' };
 }
 
+// Paths whose canonical is written by the server and must not be rewritten by
+// the client, even though React re-renders the same content in place.
+const serverCanonicalPaths = new Set(['/', '/jokes', '/rules', '/payments', '/offer', '/requisites']);
+
 function isHomeSearchPath(pathname: string): boolean {
   return pathname === '/' || pathname.startsWith('/tag/') || pathname.startsWith('/cluster/');
 }
@@ -212,6 +216,8 @@ function EmptyState({ title, text, onClick, button }: { title: string; text: str
 function App() {
   const [page, setPage] = useState<'home' | 'standup' | 'favorites' | 'profile' | 'detail' | 'admin' | 'legal' | 'seo'>('home');
   const [legalPage, setLegalPage] = useState<LegalPageKind>('payments');
+  // Real deployed origin from the server; the placeholder is only for local SPA runs.
+  const [siteUrl, setSiteUrl] = useState('https://jokegalaxy.ru');
   const [profileId, setProfileId] = useState('me');
   const [detailId, setDetailId] = useState('');
   const [allJokes, setAllJokes] = useState<Joke[]>([]);
@@ -287,6 +293,26 @@ function App() {
     setPendingSearch({ query, mode });
   }, []);
 
+  // The server prints the site graph and the public site URL into "/".
+  // Copy the graph into <head> so the structured data survives client-side
+  // navigation, and reuse the real site URL instead of a hardcoded domain.
+  useEffect(() => {
+    const raw = document.getElementById('site-config')?.textContent;
+    if (!raw) return;
+    try {
+      const graph = JSON.parse(raw) as { url?: string };
+      const siteUrl = (graph.url ?? '').replace(/\/$/, '');
+      if (siteUrl) setSiteUrl(siteUrl);
+      if (!document.head.querySelector('script[type="application/ld+json"][data-site-graph]')) {
+        const script = document.createElement('script');
+        script.type = 'application/ld+json';
+        script.setAttribute('data-site-graph', '');
+        script.textContent = raw;
+        document.head.appendChild(script);
+      }
+    } catch { /* the server block is optional */ }
+  }, []);
+
   const readLocation = useCallback(() => {
     const path = window.location.pathname;
     const parts = path.split('/').filter(Boolean).map(decodeURIComponent);
@@ -320,6 +346,10 @@ function App() {
     if (!parts.length) { setActiveTriggers([]); setClusterFilters([]); }
     restoreSearchState(searchState.query, searchState.mode);
   }, [restoreSearchState]);
+
+  useEffect(() => {
+    if ('scrollRestoration' in window.history) window.history.scrollRestoration = 'manual';
+  }, []);
 
   const navigate = useCallback((path: string) => {
     window.history.pushState({}, '', path);
@@ -857,7 +887,11 @@ function App() {
     }
     const canonical = document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]');
     if (!canonical) { const element = document.createElement('link'); element.rel = 'canonical'; document.head.appendChild(element); }
-    const canonicalPath = page === 'legal' ? `/${legalPage}` : clusterPage ? `/cluster/${clusterPage.slug}` : page === 'seo' ? '/seo' : page === 'home' ? '/' : window.location.pathname;
+    // Server-rendered collections (/jokes, /rules, legal pages, home) keep the
+    // canonical the server wrote: "/jokes" is a real document, not the home
+    // page, and rewriting it would merge it into "/" for Google.
+    const serverCollection = serverCanonicalPaths.has(window.location.pathname);
+    const canonicalPath = serverCollection ? window.location.pathname : page === 'legal' ? `/${legalPage}` : clusterPage ? `/cluster/${clusterPage.slug}` : page === 'seo' ? '/seo' : page === 'home' ? '/' : window.location.pathname;
     document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]')?.setAttribute('href', `${window.location.origin}${canonicalPath}`);
   }, [page, legalPage, submittedQuery, detailJoke, currentProfile, profileId, clusterFilters]);
   const detailJokeLoaded = detailJoke !== null;
@@ -967,7 +1001,7 @@ function App() {
           {page === 'detail' && detailJoke ? <DetailPage joke={detailJoke} similar={similarJokes} onLike={toggleLike} onFavorite={toggleFavorite} onTag={openTagOrCluster} onProfile={openProfile} onOpen={openJoke} onShare={shareJoke} onCopy={copyJoke} onBack={() => navigate(lastHomeHrefRef.current)} onEdit={currentUser?.id === detailJoke.author.id ? startEditJoke : undefined} /> : page === 'detail' ? <section className="detail-page"><EmptyState title="Шутка не найдена" text="Возможно, ссылка устарела или публикация удалена." button="Вернуться в галактику" onClick={() => navigate('/')} /></section> : null}
           {page === 'admin' && (currentUser?.role === 'admin' ? <AdminConsole jokes={allJokes} setJokes={setAllJokes} onlineMode={backendAvailable} showToast={showToast} onRefreshTriggers={refreshPopularTriggers} onOpenRules={() => navigate('/rules')} /> : <section className="admin-page"><EmptyState title={authChecked ? 'Нет доступа' : 'Проверяем доступ'} text="Панель редакции доступна только пользователям с ролью администратора." /></section>)}
           {page === 'legal' && <LegalPages kind={legalPage} />}
-          {page === 'seo' && <SeoStatusPage />}
+          {page === 'seo' && <SeoStatusPage siteUrl={siteUrl} />}
         </div>
         <footer className="app-footer">
           <span>© 2026 Галактика юмора</span>
@@ -1569,7 +1603,7 @@ function DetailPage({ joke, similar, onLike, onFavorite, onTag, onProfile, onOpe
   return <article className="detail-page"><button className="back-link" onClick={onBack}><ArrowRight size={14} className="back-arrow" />Назад к галактике</button><div className="detail-layout"><div className="detail-main"><div className="detail-kicker"><span className="cluster-dot" style={{ background: joke.cluster.color }} />{joke.cluster.name}{joke.isAdult && <span className="adult-badge" aria-label="Для взрослых, 18+">18+</span>}<span>·</span><span>ШУТКА № {joke.id}</span></div><h1>{joke.text.replace(/\n/g, ' ')}</h1><div className="detail-byline"><button className="author-line" onClick={() => onProfile(joke.author.id)}><Avatar user={joke.author} size="normal" /><span><b>{joke.author.username}</b></span></button><span className="detail-date"><Clock3 size={13} />{new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(joke.createdAt))}</span></div><div className="detail-actions"><button className={`button button-secondary ${joke.liked ? 'button-liked' : ''}`} onClick={() => onLike(joke.id)} aria-label={joke.liked ? 'Убрать лайк' : 'Поставить лайк'} aria-pressed={Boolean(joke.liked)}><Heart size={16} fill={joke.liked ? 'currentColor' : 'none'} />{joke.likesCount}</button><button className={`button button-secondary ${joke.favorited ? 'button-liked' : ''}`} onClick={() => onFavorite(joke.id)}><Bookmark size={15} fill={joke.favorited ? 'currentColor' : 'none'} />В избранное</button><button className="button button-ghost" onClick={() => onShare(joke.id)}><Share2 size={15} />Поделиться</button><button type="button" className="button button-ghost" onClick={() => onCopy(joke.id)}><Copy size={15} />Скопировать текст</button>{onEdit && <button className="button button-ghost" onClick={() => onEdit(joke)}>Изменить</button>}</div><div className="detail-tags-block"><span className="section-kicker">СМЫСЛОВЫЕ ТРИГГЕРЫ</span><div className="detail-tags">{joke.triggers.map((tag) => <button key={tag} onClick={() => onTag(tag)}>#{tag}<ArrowUpRight size={11} /></button>)}</div></div><div className="detail-cluster-card"><span className="cluster-dot" style={{ background: joke.cluster.color }} /><div><b>Кластер «{joke.cluster.name}»</b><p>{joke.cluster.description}</p></div><button onClick={() => onTag(`cluster:${joke.cluster.slug}`)} aria-label="Открыть кластер"><ArrowUpRight size={15} /></button></div></div><aside className="detail-side"><span className="detail-side-orbit"><span /></span><span className="detail-side-kicker">НЕБО БЕЗ КОНЦА</span><b>У каждой шутки есть своя орбита.</b><p>Переходите по смысловым тегам и открывайте соседние темы.</p><div className="detail-side-stats"><span><Heart size={14} />{joke.likesCount} оценок</span><span><Bookmark size={14} />{joke.favoritesCount} сохранений</span></div></aside></div><section className="similar-section"><div className="feed-heading"><div><span className="section-kicker">СХОЖАЯ ОРБИТА</span><h2>Похожие шутки <span className="feed-count">{similar.length}</span></h2></div><span className="similar-note"><Compass size={14} />по теме и настроению</span></div>{similar.length ? <div className="feed-grid">{similar.map((item) => <JokeCard key={item.id} joke={item} compact onLike={onLike} onFavorite={onFavorite} onTag={onTag} onProfile={onProfile} onOpen={onOpen} onShare={onShare} onCopy={onCopy} />)}</div> : <EmptyState title="Похожие шутки появятся скоро" text="Загляните в другие кластеры, пока эта орбита наполняется." />}</section></article>;
 }
 
-function SeoStatusPage() {
+function SeoStatusPage({ siteUrl }: { siteUrl: string }) {
   const [report, setReport] = useState<{ index_now_enabled: boolean; yandex_verified: boolean; google_verified: boolean; sitemap_url: string; key_file: string; public_jokes: number; users: number; tags: number } | null>(null);
   const [message, setMessage] = useState('Проверяем сервер…');
   const [pinging, setPinging] = useState(false);
@@ -1612,16 +1646,21 @@ function SeoStatusPage() {
   };
 
   const copy = (text: string) => { void navigator.clipboard?.writeText(text).then(() => undefined).catch(() => undefined); };
-  const sitemapUrl = report?.sitemap_url || 'https://jokegalaxy.ru/sitemap.xml';
+  const sitemapUrl = report?.sitemap_url || `${siteUrl}/sitemap.xml`;
   // A short recap for the owner: what to do next, in the order that matters.
-  const nextSteps = head.yandex ? (head.google ? 'Оба подтверждения на месте.' : 'Яндекс готов. По Google: добавьте секрет GOOGLE_VERIFICATION, задеплойте и подтвердите права в Search Console.') : 'Сначала добавьте секрет YANDEX_VERIFICATION и задеплойте: без мета-тега Вебмастер не подтвердит права.';
+  const nextSteps = head.yandex
+    ? (head.google
+      ? 'Оба подтверждения на месте. Дальше: карта сайта и «Запросить индексирование» в Search Console.'
+      : 'Яндекс готов. По Google: добавьте секрет GOOGLE_VERIFICATION, задеплойте и нажмите «Подтвердить» в Search Console.')
+    : 'Сначала добавьте секрет YANDEX_VERIFICATION и задеплойте: без мета-тега Вебмастер не подтвердит права.';
   const rows: Array<{ ok: boolean | null; title: string; detail: string }> = [
     { ok: Boolean(head.yandex), title: 'Мета-тег Яндекса в этой странице', detail: head.yandex ? `yandex-verification = ${head.yandex}` : 'Не найден. Добавьте секрет YANDEX_VERIFICATION и задеплойте заново.' },
     { ok: Boolean(head.google), title: 'Мета-тег Google в этой странице', detail: head.google ? `google-site-verification = ${head.google}` : 'Не найден. Добавьте секрет GOOGLE_VERIFICATION и задеплойте заново.' },
-    { ok: report ? report.index_now_enabled : null, title: 'IndexNow', detail: report ? (report.index_now_enabled ? `Ключ настроен, файл: ${report.key_file}` : 'INDEXNOW_KEY не настроен на сервере.') : 'Состояние на сервере видно после входа администратора.' },
+    { ok: report ? report.index_now_enabled : null, title: 'IndexNow (Яндекс и Bing)', detail: report ? (report.index_now_enabled ? `Ключ настроен, файл: ${report.key_file}` : 'INDEXNOW_KEY не настроен на сервере.') : 'Состояние на сервере видно после входа администратора.' },
     { ok: report ? report.yandex_verified : null, title: 'Переменная Яндекса на сервере', detail: report ? (report.yandex_verified ? 'YANDEX_VERIFICATION есть в окружении backend.' : 'Переменная не видна серверу — секрет не добавлен или не было деплоя.') : 'Состояние на сервере видно после входа администратора.' },
     { ok: report ? report.google_verified : null, title: 'Переменная Google на сервере', detail: report ? (report.google_verified ? 'GOOGLE_VERIFICATION есть в окружении backend.' : 'Переменная не задана — это не ошибка, пока Google не подключён.') : 'Состояние на сервере видно после входа администратора.' },
     { ok: true, title: 'Карта сайта', detail: sitemapUrl },
+    // Google does not read IndexNow: its index is fed by Search Console and the sitemap.
     { ok: true, title: 'Canonical этой страницы', detail: head.canonical || 'не задан' },
     { ok: true, title: 'Индексируемость', detail: `robots: ${head.robots}; title: ${head.title}` },
   ];
@@ -1646,19 +1685,33 @@ function SeoStatusPage() {
       {report && <div className="admin-quick-stats admin-seo-stats"><div><b>{report.public_jokes}</b><span>шуток в карте</span></div><div><b>{report.users}</b><span>профилей</span></div><div><b>{report.tags}</b><span>тегов</span></div></div>}
     </section>
 
+    <section className="legal-panel" aria-labelledby="seo-google-title">
+      <div className="step-kicker"><span>02</span> GOOGLE SEARCH CONSOLE</div>
+      <h2 id="seo-google-title">Как подключить Google</h2>
+      <ol className="seo-steps">
+        <li><span><b>Токен подтверждения.</b> Google Search Console выдаёт его при добавлении собственности; он уже должен быть в секрете <code>GOOGLE_VERIFICATION</code>. Если строки выше нет — добавьте секрет и задеплойте, это делает владелец репозитория.</span></li>
+        <li><span><b>Добавьте сайт.</b> Откройте <a href="https://search.google.com/search-console/welcome" target="_blank" rel="noreferrer">Search Console</a> и выберите тип «Домен» или «Префикс URL» <code>{siteUrl}/</code>.</span></li>
+        <li><span><b>Подтвердите права.</b> Выберите способ «HTML-тег»: Google проверит тег в коде страницы — он уже здесь, в первой карточке. {head.google ? 'Токен найден, можно нажимать «Подтвердить».' : 'Сначала нужен тег из шага 1.'}</span></li>
+        <li><span><b>Отправьте карту сайта.</b> «Индексирование → Файлы Sitemap» → добавьте <code>{sitemapUrl}</code>. <button type="button" className="seo-copy-button" onClick={() => copy(sitemapUrl)}>Скопировать адрес</button></span></li>
+        <li><span><b>Ускорьте переобход.</b> «Проверка URL» → вставьте <code>{siteUrl}/</code> и <code>{siteUrl}/jokes</code>, затем «Запросить индексирование». Для шуток и профилей хватит карты сайта.</span></li>
+        <li><span><b>Что Google не читает.</b> IndexNow — это Яндекс и Bing. Для Google работают карта сайта, ссылки на страницы и «Запросить индексирование»; на новый домен уходит от недель до месяцев.</span></li>
+      </ol>
+    </section>
+
     <section className="legal-panel" aria-labelledby="seo-next-title">
-      <div className="step-kicker"><span>02</span> КАК ПОЛЬЗОВАТЬСЯ С ТЕЛЕФОНА</div>
+      <div className="step-kicker"><span>03</span> КАК ПОЛЬЗОВАТЬСЯ С ТЕЛЕФОНА</div>
       <h2 id="seo-next-title">Проверки без компьютера</h2>
       <ul>
         <li>Мета-теги видны в этом документе: если оба тега на месте, Вебмастер и Search Console подтвердят права при любом адресе.</li>
-        <li>Карту сайта можно открыть прямо здесь: <a href="https://jokegalaxy.ru/sitemap.xml" target="_blank" rel="noreferrer">sitemap.xml</a> — и отправить этот адрес в консолях.</li>
+        <li>Карту сайта можно открыть прямо здесь: <a href={sitemapUrl} target="_blank" rel="noreferrer">sitemap.xml</a> — и отправить этот адрес в консолях.</li>
         <li>«Просмотр кода» на iPhone доступен в Safari через «Поделиться → Сохранить в Файлы», в Chrome — через меню «Просмотреть код» на десктопе. Проще ориентироваться на этот отчёт.</li>
         <li>Если Яндекс пишет «Нет ошибок и рекомендаций» — сайт в порядке, остаётся только ждать переобхода и набирать внешние ссылки.</li>
+        <li>Google индексирует новый домен неделями и не любит пустых страниц: свежие шутки и внешние ссылки ускоряют появление в выдаче сильнее, чем повторные запросы.</li>
       </ul>
       <p className="legal-small-note seo-next-step">{nextSteps}</p>
       <div className="admin-seo-actions"><a className="button button-secondary admin-export-button" href={sitemapUrl} target="_blank" rel="noreferrer">Открыть sitemap.xml <ArrowUpRight size={13} /></a><button className="button button-primary" disabled={pinging || !report?.index_now_enabled} onClick={() => void ping()}>{pinging ? <LoaderCircle size={14} className="spin" /> : <Zap size={14} />}{pinging ? 'Отправляем…' : 'Отправить страницы в IndexNow'}</button></div>
       {pingResult && <p className="legal-small-note">{pingResult}</p>}
-      <p className="legal-small-note">Служебная страница: в панель редакции можно вернуться по <a href="/admin">/admin</a>. Ссылка на эту проверку есть в футере только у администратора. <button type="button" className="seo-copy-button" onClick={() => copy('https://jokegalaxy.ru/seo')}>Скопировать адрес /seo</button></p>
+      <p className="legal-small-note">Служебная страница: в панель редакции можно вернуться по <a href="/admin">/admin</a>. Ссылка на эту проверку есть в футере только у администратора. <button type="button" className="seo-copy-button" onClick={() => copy(`${siteUrl}/seo`)}>Скопировать адрес /seo</button></p>
     </section>
   </section>;
 }
