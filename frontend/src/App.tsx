@@ -19,6 +19,48 @@ const MODE_LABELS: Record<SearchMode, string> = {
   text: 'По тексту',
   semantic: 'По смыслу',
 };
+// Search lives in the URL so a reload, a service-worker navigation or a browser
+// back/forward always restores the same query, mode and result section.
+function isSearchMode(value: string | null): value is SearchMode {
+  return value === 'hybrid' || value === 'text' || value === 'semantic';
+}
+
+function searchStateFromLocation(): { query: string; mode: SearchMode } {
+  const params = new URLSearchParams(window.location.search);
+  const rawMode = params.get('mode') ?? params.get('search_mode');
+  return { query: (params.get('q') ?? '').trim(), mode: isSearchMode(rawMode) ? rawMode : 'hybrid' };
+}
+
+function isHomeSearchPath(pathname: string): boolean {
+  return pathname === '/' || pathname.startsWith('/tag/') || pathname.startsWith('/cluster/');
+}
+
+function pathWithSearch(path: string, query: string, mode: SearchMode): string {
+  const url = new URL(path, window.location.origin);
+  if (query.trim()) {
+    url.searchParams.set('q', query.trim());
+    url.searchParams.set('mode', mode);
+  } else {
+    url.searchParams.delete('q');
+    url.searchParams.delete('mode');
+  }
+  return `${url.pathname}${url.search}${url.hash}`;
+}
+
+// Keeps every other query parameter (tag filters, cluster routing) intact and
+// only rewrites the search part, so back/forward and reloads can restore it.
+function syncSearchInHistory(query: string, mode: SearchMode, method: 'push' | 'replace' = 'push') {
+  if (!isHomeSearchPath(window.location.pathname)) return;
+  const next = pathWithSearch(`${window.location.pathname}${window.location.search}`, query, mode);
+  const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+  if (next === current) return;
+  window.history[method === 'replace' ? 'replaceState' : 'pushState']({}, '', next);
+}
+
+function currentHomeHref(): string {
+  return isHomeSearchPath(window.location.pathname) ? `${window.location.pathname}${window.location.search}` : '/';
+}
+
 const SEARCH_MODE_DESCRIPTIONS: Record<SearchMode, string> = {
   hybrid: 'Ищем по словам и смысловым векторам.',
   text: 'Ищем слова в тексте и тегах — без векторного поиска.',
@@ -202,8 +244,12 @@ function App() {
   const sentinelRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const searchRequestRef = useRef(0);
+  const lastHomeHrefRef = useRef('/');
+  const searchResponseRef = useRef<JokeSearchResponse | null>(null);
+  const [pendingSearch, setPendingSearch] = useState<{ query: string; mode: SearchMode } | null>(null);
   const mapLoadedRequestRef = useRef<number | null>(null);
 
+  useEffect(() => { searchResponseRef.current = searchResponse; }, [searchResponse]);
   const showToast = useCallback((message: string) => setToastMessage(message), []);
   const refreshPopularTriggers = useCallback(async () => {
     try {
@@ -214,29 +260,55 @@ function App() {
     } catch { setPopularTriggers([]); }
   }, []);
 
+  const restoreSearchState = useCallback((query: string, mode: SearchMode) => {
+    setSearchText(query);
+    setSearchMode(mode);
+    lastHomeHrefRef.current = currentHomeHref();
+    if (!query) {
+      searchRequestRef.current += 1;
+      setSubmittedQuery('');
+      setSearchResponse(null);
+      setIsSearching(false);
+      return;
+    }
+    const answered = searchResponseRef.current;
+    setSubmittedQuery(query);
+    if (answered?.query === query && answered?.mode === mode) return;
+    setPendingSearch({ query, mode });
+  }, []);
+
   const readLocation = useCallback(() => {
     const path = window.location.pathname;
     const parts = path.split('/').filter(Boolean).map(decodeURIComponent);
     const queryTags = new URLSearchParams(window.location.search).getAll('tag');
     const routeTag = parts[0] === 'tag' ? parts[1] : '';
+    const searchState = searchStateFromLocation();
     if (parts[0] === 'joke' && parts[1]) { setPage('detail'); setDetailId(parts[1]); return; }
     if (parts[0] === 'user' && parts[1]) { setPage('profile'); setProfileId(parts[1]); return; }
     if (parts[0] === 'admin') { setPage('admin'); return; }
     if (parts[0] === 'payments' || parts[0] === 'offer' || parts[0] === 'requisites') { setLegalPage(parts[0]); setPage('legal'); return; }
     if (parts[0] === 'standup') { setPage('standup'); return; }
     if (parts[0] === 'favorites') { setPage('favorites'); return; }
-    if (parts[0] === 'cluster' && parts[1]) { setPage('home'); setClusterFilters([parts[1]]); setActiveTriggers([]); return; }
+    if (parts[0] === 'cluster' && parts[1]) {
+      setPage('home');
+      setClusterFilters([parts[1]]);
+      setActiveTriggers([]);
+      restoreSearchState(searchState.query, searchState.mode);
+      return;
+    }
     if (routeTag || queryTags.length) {
       const routeTags = queryTags.length ? queryTags : routeTag ? [routeTag] : [];
       const uniqueTags = [...new Map(routeTags.map((tag) => [normalizeTrigger(tag), tag])).values()];
       setPage('home');
       setActiveTriggers(uniqueTags);
       setClusterFilters([]);
+      restoreSearchState(searchState.query, searchState.mode);
       return;
     }
     setPage('home');
     if (!parts.length) { setActiveTriggers([]); setClusterFilters([]); }
-  }, []);
+    restoreSearchState(searchState.query, searchState.mode);
+  }, [restoreSearchState]);
 
   const navigate = useCallback((path: string) => {
     window.history.pushState({}, '', path);
@@ -511,12 +583,22 @@ function App() {
   const allowAdultJokes = !currentUser || !hasKnownAge || (currentUser.age ?? 0) >= 18;
   const visibleJokes = useMemo(() => allJokes.filter((joke) => !joke.isAdult || allowAdultJokes), [allJokes, allowAdultJokes]);
 
-  const runSearch = async (query = searchText, mode = searchMode) => {
+  const runSearch = async (query = searchText, mode = searchMode, options: { syncURL?: boolean } = {}) => {
     const requestID = ++searchRequestRef.current;
     const trimmed = query.trim();
-    if (!trimmed) { setSubmittedQuery(''); setSearchResponse(null); setIsSearching(false); return; }
+    if (!trimmed) {
+      setSubmittedQuery('');
+      setSearchResponse(null);
+      setIsSearching(false);
+      if (options.syncURL !== false) syncSearchInHistory('', mode);
+      return;
+    }
     setSubmittedQuery(trimmed);
     setIsSearching(true);
+    if (options.syncURL !== false) {
+      syncSearchInHistory(trimmed, mode);
+      lastHomeHrefRef.current = currentHomeHref();
+    }
     try {
       let result: JokeSearchResponse;
       try {
@@ -547,6 +629,14 @@ function App() {
       if (requestID === searchRequestRef.current) setIsSearching(false);
     }
   };
+
+  // A reload or a back/forward navigation restores the query from the URL and
+  // re-runs it here, so the results section never comes back empty.
+  useEffect(() => {
+    if (!pendingSearch) return;
+    setPendingSearch(null);
+    void runSearch(pendingSearch.query, pendingSearch.mode, { syncURL: false });
+  }, [pendingSearch]);
 
   const visibleSearchResponse = useMemo(() => {
     if (!searchResponse) return null;
@@ -624,7 +714,9 @@ function App() {
     nextTriggers.forEach((trigger) => params.append('tag', trigger));
     const query = params.toString();
     const path = nextTriggers.length ? `/tag/${encodeURIComponent(nextTriggers[0])}` : '/';
-    window.history.pushState({}, '', `${path}${query ? `?${query}` : ''}`);
+    const search = submittedQuery ? `q=${encodeURIComponent(submittedQuery)}&mode=${searchMode}` : '';
+    const searchString = [query, search].filter(Boolean).join('&');
+    window.history.pushState({}, '', `${path}${searchString ? `?${searchString}` : ''}`);
     setActiveTriggers(nextTriggers);
     setClusterFilters([]);
     setPage('home');
@@ -779,7 +871,7 @@ function App() {
             filteredJokes={filteredJokes} popularTriggers={popularTriggers} visibleCount={visibleCount} setVisibleCount={setVisibleCount}
             selectedJoke={selectedJoke && (!selectedJoke.isAdult || allowAdultJokes) ? selectedJoke : visibleJokes[0] ?? null} setSelectedJoke={setSelectedJoke} hoveredJoke={hoveredJoke} setHoveredJoke={setHoveredJoke}
             searchText={searchText} setSearchText={setSearchText} searchInputRef={searchInputRef} submittedQuery={submittedQuery}
-            searchMode={searchMode} setSearchMode={(mode) => { setSearchMode(mode); if (submittedQuery) void runSearch(submittedQuery, mode); }}
+            searchMode={searchMode} setSearchMode={(mode) => { setSearchMode(mode); if (submittedQuery) void runSearch(submittedQuery, mode); else syncSearchInHistory('', mode); }}
             searchResponse={visibleSearchResponse} allSearchResultIds={allSearchResultIds} isSearching={isSearching} runSearch={runSearch}
             activeTriggers={activeTriggers} clusterFilters={clusterFilters} setClusterFilters={setClusterFilters}
             sortMode={sortMode} setSortMode={setSortMode} onlyMine={onlyMine} setOnlyMine={setOnlyMine}
@@ -787,12 +879,12 @@ function App() {
             serverHasMore={serverHasMore} loadingMore={loadingMore} onLoadMore={loadMoreServer}
             onLike={toggleLike} onFavorite={toggleFavorite} onTag={openTag} onProfile={openProfile} onOpen={openJoke} onShare={shareJoke} onCopy={copyJoke}
             onVoice={() => startVoice((value) => { setSearchText(value); searchInputRef.current?.focus(); })}
-            onAdd={() => setShowAddModal(true)} onClear={() => { setSubmittedQuery(''); setSearchResponse(null); setSearchText(''); setActiveTriggers([]); setClusterFilters([]); window.history.pushState({}, '', '/'); }}
+            onAdd={() => setShowAddModal(true)} onClear={() => { setSubmittedQuery(''); setSearchResponse(null); setSearchText(''); setActiveTriggers([]); setClusterFilters([]); window.history.pushState({}, '', pathWithSearch('/', '', searchMode)); }}
           />}
           {page === 'standup' && <StandupPage credits={credits} setCredits={setCredits} jokes={visibleJokes} showToast={showToast} backendAvailable={backendAvailable} authenticated={Boolean(currentUser)} onTopUp={() => setShowCreditsModal(true)} onVoice={(setter, current) => startVoice(setter, current)} />}
           {page === 'favorites' && <FavoritesPage jokes={filteredJokes} onLike={toggleLike} onFavorite={toggleFavorite} onTag={openTag} onProfile={openProfile} onOpen={openJoke} onShare={shareJoke} onCopy={copyJoke} onExplore={() => navigate('/')} authRequired={backendAvailable && !currentUser} hasMore={serverHasMore} loadingMore={loadingMore} onLoadMore={loadMoreServer} />}
           {page === 'profile' && (currentProfile ? <ProfilePage user={currentProfile} isOwner={profileId === 'me' || profileId === currentUser?.id} authenticated={Boolean(currentUser)} onLogout={signOut} jokes={filteredJokes} allJokes={visibleJokes} onLike={toggleLike} onFavorite={toggleFavorite} onTag={openTag} onProfile={openProfile} onOpen={openJoke} onShare={shareJoke} onCopy={copyJoke} onAdd={() => setShowAddModal(true)} onEdit={startEditJoke} onOpenStudio={() => navigate('/standup')} showToast={showToast} hasMore={serverHasMore} loadingMore={loadingMore} onLoadMore={loadMoreServer} /> : <ProfileUnavailable profileId={profileId} backendAvailable={backendAvailable} />)}
-          {page === 'detail' && detailJoke ? <DetailPage joke={detailJoke} similar={similarJokes} onLike={toggleLike} onFavorite={toggleFavorite} onTag={openTag} onProfile={openProfile} onOpen={openJoke} onShare={shareJoke} onCopy={copyJoke} onBack={() => navigate('/')} onEdit={currentUser?.id === detailJoke.author.id ? startEditJoke : undefined} /> : page === 'detail' ? <section className="detail-page"><EmptyState title="Шутка не найдена" text="Возможно, ссылка устарела или публикация удалена." button="Вернуться в галактику" onClick={() => navigate('/')} /></section> : null}
+          {page === 'detail' && detailJoke ? <DetailPage joke={detailJoke} similar={similarJokes} onLike={toggleLike} onFavorite={toggleFavorite} onTag={openTag} onProfile={openProfile} onOpen={openJoke} onShare={shareJoke} onCopy={copyJoke} onBack={() => navigate(lastHomeHrefRef.current)} onEdit={currentUser?.id === detailJoke.author.id ? startEditJoke : undefined} /> : page === 'detail' ? <section className="detail-page"><EmptyState title="Шутка не найдена" text="Возможно, ссылка устарела или публикация удалена." button="Вернуться в галактику" onClick={() => navigate('/')} /></section> : null}
           {page === 'admin' && (currentUser?.role === 'admin' ? <AdminConsole jokes={allJokes} setJokes={setAllJokes} onlineMode={backendAvailable} showToast={showToast} onRefreshTriggers={refreshPopularTriggers} /> : <section className="admin-page"><EmptyState title={authChecked ? 'Нет доступа' : 'Проверяем доступ'} text="Панель редакции доступна только пользователям с ролью администратора." /></section>)}
           {page === 'legal' && <LegalPages kind={legalPage} />}
         </div>
