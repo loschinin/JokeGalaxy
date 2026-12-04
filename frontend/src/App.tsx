@@ -236,7 +236,6 @@ function App() {
   // treated as every cluster being on. Choosing "All" stores the full list.
   const [clusterFilters, setClusterFilters] = useState<string[]>(ALL_CLUSTER_SLUGS);
   const [activeTriggers, setActiveTriggers] = useState<string[]>([]);
-  const [showClusterMenu, setShowClusterMenu] = useState(false);
   const [onlyMine, setOnlyMine] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [onboardingStep, setOnboardingStep] = useState(0);
@@ -683,12 +682,6 @@ function App() {
 
   useEffect(() => { setVisibleCount(8); }, [page, clusterFilters, activeTriggers, onlyMine, sortMode, submittedQuery]);
   useEffect(() => {
-    if (!showClusterMenu) return;
-    const onKeyDown = (event: KeyboardEvent) => { if (event.key === 'Escape') setShowClusterMenu(false); };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [showClusterMenu, setShowClusterMenu]);
-  useEffect(() => {
     if (page !== 'home' && page !== 'favorites' && page !== 'profile') return;
     const element = sentinelRef.current;
     if (!element) return;
@@ -861,7 +854,7 @@ function App() {
           })}
         </nav>
         <div className="sidebar-separator" />
-        <div className="sidebar-label sidebar-label-row"><span>ВАШИ КЛАСТЕРЫ</span><button onClick={() => setShowClusterMenu((value) => !value)} aria-label="Настроить кластеры"><Tags size={14} /></button></div>
+        <div className="sidebar-label sidebar-label-row"><span>ВАШИ КЛАСТЕРЫ</span></div>
         <div className="sidebar-clusters" role="group" aria-label="Кластеры">
           {clusters.map((cluster) => <button key={cluster.slug} className={`sidebar-cluster ${clusterFilters.length && clusterFilters.length < clusters.length && clusterFilters.includes(cluster.slug) ? 'sidebar-cluster-active' : ''}`} onClick={() => {
             setClusterFilters((current) => toggleClusterSlug(current, cluster.slug));
@@ -892,7 +885,7 @@ function App() {
             searchResponse={visibleSearchResponse} allSearchResultIds={allSearchResultIds} isSearching={isSearching} runSearch={runSearch}
             activeTriggers={activeTriggers} clusterFilters={clusterFilters} setClusterFilters={setClusterFilters}
             sortMode={sortMode} setSortMode={setSortMode} onlyMine={onlyMine} setOnlyMine={setOnlyMine}
-            showClusterMenu={showClusterMenu} setShowClusterMenu={setShowClusterMenu} sentinelRef={sentinelRef}
+            sentinelRef={sentinelRef}
             serverHasMore={serverHasMore} loadingMore={loadingMore} onLoadMore={loadMoreServer}
             onLike={toggleLike} onFavorite={toggleFavorite} onTag={openTag} onProfile={openProfile} onOpen={openJoke} onShare={shareJoke} onCopy={copyJoke}
             onVoice={() => startVoice((value) => { setSearchText(value); searchInputRef.current?.focus(); })}
@@ -951,7 +944,7 @@ function HomePage(props: {
   searchMode: SearchMode; setSearchMode: (mode: SearchMode) => void; searchResponse: JokeSearchResponse | null; allSearchResultIds: Set<string>;
   isSearching: boolean; runSearch: (query?: string, mode?: SearchMode) => Promise<void>; activeTriggers: string[]; clusterFilters: string[];
   setClusterFilters: React.Dispatch<React.SetStateAction<string[]>>; sortMode: SortMode; setSortMode: (mode: SortMode) => void;
-  onlyMine: boolean; setOnlyMine: (value: boolean) => void; showClusterMenu: boolean; setShowClusterMenu: (value: boolean | ((old: boolean) => boolean)) => void;
+  onlyMine: boolean; setOnlyMine: (value: boolean) => void;
   sentinelRef: React.RefObject<HTMLDivElement>; serverHasMore: boolean; loadingMore: boolean; onLoadMore: () => Promise<void>;
   onLike: (id: string) => void; onFavorite: (id: string) => void; onTag: (tag: string) => void;
   onProfile: (id: string) => void; onOpen: (id: string) => void; onShare: (id: string) => void; onCopy: (id: string) => void; onVoice: () => void; onAdd: () => void;
@@ -962,7 +955,7 @@ function HomePage(props: {
     filteredJokes, popularTriggers, visibleCount, setVisibleCount, selectedJoke, setSelectedJoke, hoveredJoke, setHoveredJoke,
     searchText, setSearchText, searchInputRef, submittedQuery, searchMode, setSearchMode, searchResponse, allSearchResultIds,
     isSearching, runSearch, activeTriggers, clusterFilters, setClusterFilters, sortMode, setSortMode, onlyMine, setOnlyMine,
-    showClusterMenu, setShowClusterMenu, sentinelRef, serverHasMore, loadingMore, onLoadMore,
+    sentinelRef, serverHasMore, loadingMore, onLoadMore,
     onLike, onFavorite, onTag, onProfile, onOpen, onShare, onCopy, onVoice, onAdd, onClear,
   } = props;
   const searchSectionRef = useRef<HTMLElement>(null);
@@ -983,7 +976,6 @@ function HomePage(props: {
   const keywordResults = (searchResponse?.keyword_results ?? []).filter((joke) => matchesSelectedTriggers(joke, activeTriggers));
   const semanticResults = (searchResponse?.semantic_results ?? []).filter((joke) => matchesSelectedTriggers(joke, activeTriggers));
   const allClustersSelected = clusterFilters.length === 0 || clusterFilters.length === clusters.length;
-  const activeClusterNames = allClustersSelected ? [] : clusters.filter((cluster) => clusterFilters.includes(cluster.slug)).map((cluster) => cluster.name);
   const chooseRandomGalaxyJoke = () => {
     if (!galaxyJokes.length) return;
     const alternatives = galaxyJokes.length > 1
@@ -1038,24 +1030,6 @@ function HomePage(props: {
           {hoveredJoke && <div className="galaxy-hover-card"><span className="cluster-dot" style={{ background: hoveredJoke.cluster.color }} /><span>{truncateJokePreview(hoveredJoke.text.replace(/\n/g, ' '))}</span>{hoveredJoke.isAdult && <span className="adult-badge" aria-label="Для взрослых, 18+">18+</span>}<ArrowUpRight size={14} /></div>}
           <div className="galaxy-stat"><span className="galaxy-stat-number">{galaxyJokes.length.toLocaleString('ru-RU')}</span><span>{mapCollectionLoading ? 'загружаем коллекцию…' : 'точек на карте'}</span></div>
         </div>
-        <div className="galaxy-legend">
-          <div className="legend-items">
-            {clusters.map((cluster) => {
-              const selected = allClustersSelected || clusterFilters.includes(cluster.slug);
-              const muted = !allClustersSelected && !selected;
-              return <button
-                key={cluster.slug}
-                type="button"
-                className={`legend-item ${selected ? 'legend-item-active' : muted ? 'legend-item-muted' : ''}`}
-                onClick={() => toggleClusterFilter(cluster.slug)}
-                aria-pressed={selected}
-                title={cluster.name}
-                aria-label={`${selected ? 'Убрать кластер из фильтра' : 'Добавить кластер в фильтр'}: ${cluster.name}`}
-              ><span style={{ background: cluster.color }} aria-hidden="true" />{shortClusterName(cluster.slug, cluster.name)}</button>;
-            })}
-          </div>
-          {!allClustersSelected && <button type="button" className="legend-reset" onClick={() => setClusterFilters([...ALL_CLUSTER_SLUGS])} title="Выбрать все кластеры" aria-label="Показать все кластеры">Все</button>}
-        </div>
         {searchResponse && <div className="map-search-note"><span className="map-search-pulse" />{allSearchResultIds.size} шуток подсвечены по запросу «{submittedQuery}»</div>}
       </div>
     </section>
@@ -1090,25 +1064,44 @@ function HomePage(props: {
       {isSearching && <div className="search-loading"><LoaderCircle size={16} className="spin" /> Подбираем смысловые совпадения…</div>}
     </section>}
 
-    {(popularTriggers.length > 0 || activeTriggers.length > 0) && <div className="popular-row">
-      {popularTriggers.length > 0 && <div className="popular-label" title="Показаны 20 самых частых смысловых тегов из коллекции."><Tags size={14} /><span>ТОП-20 ТЕГОВ</span></div>}
-      <div className="popular-tags">{popularTriggers.map((tag, index) => {
-        const selected = activeTriggers.some((trigger) => normalizeTrigger(trigger) === normalizeTrigger(tag));
-        return <button key={tag} aria-pressed={selected} className={`popular-tag ${selected ? 'popular-tag-active' : ''}`} onClick={() => onTag(tag)}><span className={`popular-dot pop-dot-${index % 4}`} />{tag}</button>;
-      })}</div>
-      {activeTriggers.length > 0 && <button type="button" className="clear-tags-button" onClick={onClearTags} aria-label={`Сбросить выбранные теги: ${activeTriggers.length}`}><X size={13} />Сбросить</button>}
-      <button className="all-tags-link" onClick={() => setShowClusterMenu((value) => !value)}>Фильтры <ChevronDown size={13} /></button>
-    </div>}
+    <div className="filter-title-row" id="clusters-block">
+      <span className="filter-title">Кластеры</span>
+      {!allClustersSelected && <button type="button" className="clear-tags-button" onClick={() => setClusterFilters([...ALL_CLUSTER_SLUGS])}>Показать все</button>}
+    </div>
+    <div className="toggle-tags-row" role="group" aria-label="Фильтр по кластерам">
+      <div className="toggle-tags">
+        {clusters.map((cluster) => {
+          const selected = allClustersSelected || clusterFilters.includes(cluster.slug);
+          return <button
+            key={cluster.slug}
+            type="button"
+            className={`toggle-tag cluster-tag-pill ${selected ? 'toggle-tag-active' : ''}`}
+            onClick={() => toggleClusterFilter(cluster.slug)}
+            aria-pressed={selected}
+            title={cluster.name}
+            aria-label={`${selected ? 'Убрать кластер из фильтра' : 'Добавить кластер в фильтр'}: ${cluster.name}`}
+          ><span className="cluster-dot" style={{ background: cluster.color }} aria-hidden="true" />{shortClusterName(cluster.slug, cluster.name)}</button>;
+        })}
+      </div>
+    </div>
+
+    {(popularTriggers.length > 0 || activeTriggers.length > 0) && <>
+      <div className="filter-title-row" id="triggers-block">
+        <span className="filter-title">Триггеры</span>
+        {activeTriggers.length > 0 && <button type="button" className="clear-tags-button" onClick={onClearTags} aria-label={`Сбросить выбранные теги: ${activeTriggers.length}`}><X size={13} />Сбросить</button>}
+      </div>
+      <div className="toggle-tags-row">
+        <div className="toggle-tags">{popularTriggers.map((tag, index) => {
+          const selected = activeTriggers.some((trigger) => normalizeTrigger(trigger) === normalizeTrigger(tag));
+          return <button key={tag} aria-pressed={selected} className={`toggle-tag ${selected ? 'toggle-tag-active' : ''}`} onClick={() => onTag(tag)}><span className={`popular-dot pop-dot-${index % 4}`} />{tag}</button>;
+        })}</div>
+      </div>
+    </>}
 
     <div className="filter-panel">
       <div className="filter-left">
-        <div className="cluster-filter-wrap">
-          <button className={`filter-button ${!allClustersSelected ? 'filter-button-on' : ''}`} onClick={() => setShowClusterMenu((value) => !value)}><span className="filter-button-icon"><SlidersHorizontalIcon /></span>Кластеры{!allClustersSelected && <span className="filter-count">{clusterFilters.length}</span>}<ChevronDown size={14} /></button>
-          {showClusterMenu && <><button type="button" className="cluster-dropdown-backdrop" aria-label="Закрыть фильтр кластеров" onClick={() => setShowClusterMenu(false)} /><div className="cluster-dropdown"><div className="dropdown-title"><b>Выберите кластеры</b><button className="dropdown-close" onClick={() => setShowClusterMenu(false)} aria-label="Закрыть"><X size={16} /></button></div>{clusters.map((cluster) => <button key={cluster.slug} className="cluster-option" onClick={() => setClusterFilters((current) => toggleClusterSlug(current, cluster.slug))}><span className="cluster-dot" style={{ background: cluster.color }} /><span>{cluster.name}</span>{(clusterFilters.length === 0 || clusterFilters.includes(cluster.slug)) && <Check size={14} />}</button>)}</div></>}
-        </div>
         <button type="button" className={`filter-switch ${onlyMine ? 'filter-switch-on' : ''}`} role="switch" aria-checked={onlyMine} onClick={() => setOnlyMine(!onlyMine)}><span>Мои</span><span className="filter-switch-track" aria-hidden="true"><span /></span></button>
         {activeTriggers.map((trigger) => <button key={normalizeTrigger(trigger)} className="active-filter-chip" onClick={() => onTag(trigger)}>#{trigger}<X size={13} /></button>)}
-        {activeClusterNames.map((name) => <button key={name} className="active-filter-chip" onClick={() => setClusterFilters((current) => current.filter((slug) => !clusters.find((cluster) => cluster.slug === slug && cluster.name === name)))}>{name}<X size={13} /></button>)}
       </div>
       <label className="sort-select"><span>Сортировка</span><select value={sortMode} onChange={(event) => setSortMode(event.target.value as SortMode)} aria-label="Сортировка шуток">{Object.entries(SORT_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select><ChevronDown size={13} /></label>
     </div>
@@ -1121,10 +1114,6 @@ function HomePage(props: {
       {visibleCount >= filteredJokes.length && !serverHasMore && filteredJokes.length > 8 && <div className="feed-end"><span>✦</span> Вы на краю этой орбиты. Пока что.</div>}
     </section>
   </>;
-}
-
-function SlidersHorizontalIcon() {
-  return <span className="sliders-symbol"><i /><i /><i /></span>;
 }
 
 function StandupPage({ credits, setCredits, jokes, showToast, backendAvailable, authenticated, onTopUp, onVoice }: {
