@@ -398,8 +398,8 @@ func sameStrings(left, right []string) bool {
 
 func (s *Server) initializeClusters() {
 	clusters := []Cluster{
-		{ID: 1, Name: "Каламбуры", Slug: "puns", Color: "#FFD700", Description: "Омофоны, двусмысленности, искажённые слова, абсурдные факты."},
-		{ID: 2, Name: "IT", Slug: "it", Color: "#00E5FF", Description: "Разработка, баги, костыли, собеседования, админы, нейросети."},
+		{ID: 1, Name: "Каламбуры", Slug: "puns", Color: "#FFD700", Description: "Игра слов, двусмысленности и абсурд."},
+		{ID: 2, Name: "IT", Slug: "it", Color: "#00E5FF", Description: "Разработка, баги, прогеры и нейросети."},
 		{ID: 3, Name: "Отношения", Slug: "relationships", Color: "#FF4081", Description: "Муж и жена, свидания, тёща, любовники, 18+, флирт."},
 		{ID: 4, Name: "Здоровье", Slug: "medicine", Color: "#00E676", Description: "Больница, психиатры, стоматологи, диеты, вредные привычки, аптека."},
 		{ID: 5, Name: "Работа", Slug: "work-money", Color: "#FF9100", Description: "Начальники, зарплата, бедность, кредиты, коллеги, бизнес."},
