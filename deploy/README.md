@@ -31,7 +31,7 @@ Workflow также отправляет `backend/migrations/001_init.sql`: back
 - `DEEPSEEK_API_KEY` — AI-анализ и SSE-генерация стендап-монолога.
 - `YOOKASSA_SHOP_ID`, `YOOKASSA_SECRET_KEY` — платежи и проверка уведомлений ЮKassa через API.
 - `INDEXNOW_KEY` — необязательный ключ IndexNow (32+ символа, например `openssl rand -hex 16`): backend уведомляет Яндекс и Bing о новых и изменённых шутках и отдаёт ключ по адресу `https://jokegalaxy.ru/{INDEXNOW_KEY}.txt`. Без переменной пинги просто не отправляются.
-- `YANDEX_VERIFICATION`, `GOOGLE_VERIFICATION` — необязательные токены подтверждения прав из Яндекс Вебмастера и Google Search Console. Backend вставляет их как `<meta name="yandex-verification">` и `<meta name="google-site-verification">` на всех своих страницах, поэтому HTML-файл в репозиторий класть не нужно (файловый способ тоже работает: положите `yandex_*.html`/`google*.html` в `frontend/public`).
+- `YANDEX_VERIFICATION`, `GOOGLE_VERIFICATION` — необязательные токены подтверждения прав из Яндекс Вебмастера и Google Search Console. Backend вставляет их как `<meta name="yandex-verification">` и `<meta name="google-site-verification">` во всех HTML-ответах (SSR-страницы, главная, SPA-разделы, 404), поэтому HTML-файл в репозиторий класть не нужно (файловый способ тоже работает: положите `yandex_*.html`/`google*.html` в `frontend/public`).
 
 ### Подтверждение прав в поисковиках
 
