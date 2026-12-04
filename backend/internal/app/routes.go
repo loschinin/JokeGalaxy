@@ -61,7 +61,7 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /tag/{tag}", s.handleSSRTag)
 	mux.HandleFunc("GET /user/me", s.handleSPA)
 	mux.HandleFunc("GET /user/{id}", s.handleSSRUser)
-	for _, path := range []string{"/{$}", "/standup", "/favorites"} {
+	for _, path := range []string{"/{$}", "/standup", "/favorites", "/rules"} {
 		mux.HandleFunc("GET "+path, s.handleSPA)
 	}
 	mux.HandleFunc("GET /admin", s.handleAdminSPA)
