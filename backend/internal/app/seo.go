@@ -169,6 +169,7 @@ func (s *Server) handleSitemap(w http.ResponseWriter, r *http.Request) {
 	items := make([]sitemapURL, 0, 256)
 	add := func(path, last string) { items = append(items, sitemapURL{Location: s.cfg.SiteURL + path, LastModified: last, ChangeFreq: "weekly"}) }
 	add("/", time.Now().UTC().Format("2006-01-02"))
+	add("/rules", time.Now().UTC().Format("2006-01-02"))
 	for _, cluster := range s.clusterList() { add("/cluster/"+url.PathEscape(cluster.Slug), "") }
 	if s.db != nil {
 		rows, err := s.db.QueryContext(r.Context(), `SELECT id,created_at FROM jokes WHERE is_adult=FALSE ORDER BY id`)

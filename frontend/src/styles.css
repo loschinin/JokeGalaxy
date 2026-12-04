@@ -737,7 +737,9 @@ a { color: inherit; text-decoration: none; }
 .draft-triggers button { display: grid; place-items: center; padding: 0; border: 0; color: #7e7999; background: transparent; cursor: pointer; }
 .modal-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 18px; padding-top: 13px; border-top: 1px solid var(--line); }
 .modal-footer > span { display: flex; align-items: center; gap: 5px; color: #727791; font-size: 7px; }
-.modal-footer > span svg { color: #81b59c; }
+.modal-footer > span svg { color: #81b59c; flex: 0 0 auto; }
+.modal-rules-link { display: inline-block; padding-block: 3px; color: var(--gold); text-decoration: underline; text-underline-offset: 2px; }
+.modal-rules-link:hover { color: var(--gold-soft); }
 .modal-footer .button { min-height: 35px; font-size: 9px; }
 .auth-required-note { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; margin: 15px 0 0; padding: 9px; border: 1px solid rgba(169,149,255,.16); border-radius: 6px; color: #a8a2c3; font-size: 8px; }
 .auth-required-note svg { color: #a995ff; flex: 0 0 auto; }
