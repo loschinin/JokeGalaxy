@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"html/template"
 	"log"
 	"net/http"
 	"net/url"
@@ -166,9 +167,7 @@ func (s *Server) handleHomeSPA(w http.ResponseWriter, r *http.Request) {
 	var body strings.Builder
 	if err := homeSSRContent.Execute(&body, s.homeSSRData()); err != nil { s.handleSPA(w, r); return }
 	page := strings.Replace(string(content), `<div id="root"></div>`, `<div id="seo-prerender">`+body.String()+`</div><div id="root"></div>`, 1)
-	if tags := string(s.verificationTags()); tags != "" {
-		page = strings.Replace(page, "</head>", tags+"</head>", 1)
-	}
+	page = withVerificationTags(page, s.verificationTags())
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
 	_, _ = w.Write([]byte(page))
@@ -228,7 +227,15 @@ func (s *Server) handleSPA(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
-	_, _ = w.Write(content)
+	_, _ = w.Write([]byte(withVerificationTags(string(content), s.verificationTags())))
+}
+
+// withVerificationTags injects search-engine ownership meta tags into a served
+// HTML document. Every page the server returns carries them, so verification
+// works whichever URL a webmaster adds to the console.
+func withVerificationTags(page string, tags template.HTML) string {
+	if tags == "" { return page }
+	return strings.Replace(page, "</head>", string(tags)+"</head>", 1)
 }
 
 func writeJSON(w http.ResponseWriter, status int, value any) {
